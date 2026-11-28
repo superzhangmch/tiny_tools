@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>乘法口诀测验</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #f3f5f9; color: #222;
+  }
+  .card {
+    width: min(520px, 94vw); background: #fff; border-radius: 16px; padding: 28px;
+    box-shadow: 0 6px 24px rgba(0,0,0,.08);
+  }
+  .top { display: flex; justify-content: space-between; color: #667; font-size: 14px; margin-bottom: 8px; }
+  .bar { height: 6px; background: #e6e9f0; border-radius: 3px; overflow: hidden; margin-bottom: 28px; }
+  .bar > div { height: 100%; background: #4a7cff; width: 0; transition: width .25s; }
+  .q { font-size: 44px; font-weight: 700; text-align: center; margin: 12px 0 28px; letter-spacing: 2px; }
+  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .opt {
+    font-size: 24px; padding: 16px 8px; border: 2px solid #d5dae6; background: #fff;
+    border-radius: 12px; cursor: pointer; transition: background .15s, border-color .15s;
+  }
+  /* 不用 :hover —— 新题出现时鼠标/手指还停在原位，会让该选项看起来像已选中 */
+  .opt:active:not(:disabled) { border-color: #4a7cff; background: #f2f6ff; }
+  .opt { -webkit-tap-highlight-color: transparent; outline: none; }
+  .opt:disabled { cursor: default; }
+  .opt.skip { grid-column: 1 / -1; font-size: 16px; padding: 10px 8px; color: #667; border-style: dashed; }
+  .opt.correct { border-color: #2faa5b; background: #e5f7ec; }
+  .opt.wrong { border-color: #e04a4a; background: #fdeaea; }
+  .feedback { min-height: 26px; text-align: center; margin: 18px 0 8px; font-size: 18px; }
+  .ok { color: #2faa5b; } .bad { color: #e04a4a; }
+  .btn {
+    display: block; margin: 8px auto 0; font-size: 18px; padding: 10px 32px; border: none;
+    background: #4a7cff; color: #fff; border-radius: 10px; cursor: pointer;
+  }
+  .btn:hover { background: #3a68e0; }
+  .btn.giveup { background: #fff; color: #667; border: 2px solid #d5dae6; font-size: 16px; padding: 8px 24px; }
+  .btn.giveup:hover { background: #eef1f6; }
+  .btn.end { background: none; color: #889; font-size: 14px; padding: 6px 16px; margin-top: 14px; }
+  .btn.end:hover { background: #eef1f6; }
+  .hidden { display: none; }
+  .score { font-size: 56px; font-weight: 700; text-align: center; margin: 8px 0; color: #4a7cff; }
+  .sub { text-align: center; color: #667; margin-bottom: 18px; }
+  .review { max-height: 280px; overflow: auto; border-top: 1px solid #eee; margin-top: 12px; }
+  .row { display: flex; justify-content: space-between; padding: 8px 4px; border-bottom: 1px solid #f0f0f0; font-size: 15px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div id="quiz">
+    <div class="top"><span id="progress"></span><span id="curScore"></span></div>
+    <div class="bar"><div id="barFill"></div></div>
+    <div class="q" id="question"></div>
+    <div class="opts" id="options"></div>
+    <div class="feedback" id="feedback"></div>
+    <button class="btn hidden" id="next">下一题</button>
+    <button class="btn giveup hidden" id="giveup">放弃（0 分）</button>
+    <button class="btn end" id="end">结束并查看结果</button>
+  </div>
+  <div id="result" class="hidden">
+    <div class="sub">测验完成</div>
+    <div class="score" id="finalScore"></div>
+    <div class="sub" id="finalDetail"></div>
+    <div class="review" id="review"></div>
+    <button class="btn" id="restart">再来一次</button>
+  </div>
+</div>
+
+<script>
+const MAX_Q = 25, FULL = 100, NONE = "没答案", MIN_N = 2;
+const MAX_DIV_OPT = 10;   // 除法选项的数字不超过 10   // 1 的口诀不考
+
+const rand = n => Math.floor(Math.random() * n);          // 0..n-1
+const pick = (arr, k) => shuffle(arr.slice()).slice(0, k);
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = rand(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+const inRange = x => x >= MIN_N && x <= 9;
+
+// 乘法：对 a、b 各加减 0/1/2，|da|+|db| <= 3，且变换后仍在 2..9
+function mulOptions(a, b) {
+  const answer = a * b, vals = new Set();
+  for (let da = -2; da <= 2; da++)
+    for (let db = -2; db <= 2; db++) {
+      if (da === 0 && db === 0) continue;
+      if (Math.abs(da) + Math.abs(db) > 3) continue;
+      if (!inRange(a + da) || !inRange(b + db)) continue;
+      const v = (a + da) * (b + db);
+      if (v !== answer) vals.add(v);
+    }
+  return shuffle([answer, ...pick([...vals], 3)]);
+}
+
+// 除法：干扰项取正确答案 ±1..3 内；第 4 个选项固定为「没答案」
+// 约 1/3 的题被除数不是除数的倍数（如 46 ÷ 9），此时「没答案」才是正确的；
+// 两种情况下选项里都有 b（整除时的答案），所以不能靠选项的样子猜
+function divQuestion(a, b) {
+  const near = [];
+  for (let d = -3; d <= 3; d++) if (d !== 0 && b + d >= MIN_N && b + d <= MAX_DIV_OPT) near.push(b + d);
+  const nums = shuffle([b, ...pick(near, 2)]);
+  const noAnswer = Math.random() < 1 / 3;
+  const dividend = a * b + (noAnswer ? 1 + rand(a - 1) : 0);   // 余数 1..a-1
+  return {
+    text: `${dividend} ÷ ${a} = ?`,
+    options: [...nums, NONE],
+    answer: noAnswer ? NONE : b,
+  };
+}
+
+// 随机出一道乘法或除法题（一半一半），不与上一题重复
+function makeQuestion(prevText) {
+  for (;;) {
+    const a = MIN_N + rand(10 - MIN_N), b = MIN_N + rand(10 - MIN_N);
+    let q;
+    if (Math.random() < 0.5) {
+      q = { text: `${a} × ${b} = ?`, options: mulOptions(a, b), answer: a * b };
+    } else {
+      q = divQuestion(a, b);
+    }
+    if (q.text !== prevText) return q;
+  }
+}
+
+// ---- UI ----
+const $ = id => document.getElementById(id);
+let q, idx, score, records, locked, autoTimer, attempt;
+const AUTO_NEXT_MS = 600;
+const PTS = { first: 4, second: 2, wrong2: -1, giveUp: 0 };   // 25 题 × 4 分 = 100
+
+function start() {
+  clearTimeout(autoTimer);
+  idx = 0; score = 0; records = []; q = null;
+  $("quiz").classList.remove("hidden"); $("result").classList.add("hidden");
+  show();
+}
+
+function show() {
+  q = makeQuestion(q && q.text); locked = false; attempt = 1;
+  $("progress").textContent = `第 ${idx + 1} / ${MAX_Q} 题`;
+  $("curScore").textContent = `得分 ${fmt(score)}`;
+  $("barFill").style.width = (idx / MAX_Q * 100) + "%";
+  $("question").textContent = q.text;
+  $("feedback").textContent = "";
+  $("next").classList.add("hidden"); $("giveup").classList.add("hidden");
+  if (document.activeElement) document.activeElement.blur();
+  const box = $("options"); box.innerHTML = "";
+  q.options.forEach((opt, i) => {
+    const btn = document.createElement("button");
+    btn.className = "opt"; btn.dataset.value = opt;
+    btn.textContent = opt;
+    btn.onclick = () => choose(btn, opt);
+    box.appendChild(btn);
+  });
+  const skip = document.createElement("button");     // 第 5 个选项：不知道，跳过（不计分）
+  skip.className = "opt skip"; skip.dataset.value = "__skip__";
+  skip.textContent = "不知道，跳过（不计分）";
+  skip.onclick = () => { if (!locked) settle(0, null, true); };
+  box.appendChild(skip);
+}
+
+const fmt = n => (Number.isInteger(n) ? String(n) : n.toFixed(1)).replace("-", "−");
+const fmtPts = n => (n > 0 ? "+" : "") + fmt(n);
+
+function choose(btn, opt) {
+  if (locked) return;
+  if (String(opt) === String(q.answer)) return settle(attempt === 1 ? PTS.first : PTS.second, btn);
+  if (attempt === 1) {                       // 第一次打错：不公布答案，再给一次机会
+    attempt = 2;
+    btn.disabled = true; btn.classList.add("wrong");
+    $("feedback").innerHTML = `<span class="bad">✘ 再试一次：答对 +${PTS.second}，答错 ${fmt(PTS.wrong2)}</span>`;
+    $("giveup").classList.remove("hidden");
+    return;
+  }
+  settle(PTS.wrong2, btn);                           // 第二次又错
+}
+
+function giveUp() {
+  if (!locked && attempt === 2) settle(PTS.giveUp, null);
+}
+
+// 结算本题：pts 为本题得分，btn 为最后选中的（错误时标红）
+function settle(pts, btn, skipped = false) {
+  locked = true; score += pts;
+  records.push({ text: q.text, answer: q.answer, pts, skipped, retried: attempt === 2 });
+  document.querySelectorAll(".opt").forEach(b => {
+    b.disabled = true;
+    if (b.dataset.value === String(q.answer)) b.classList.add("correct");
+  });
+  if (pts < 0 && btn) btn.classList.add("wrong");
+  $("giveup").classList.add("hidden");
+  $("feedback").innerHTML = pts > 0
+    ? `<span class="ok">✔ 回答正确 ${fmtPts(pts)}</span>`
+    : `<span class="bad">${pts < 0 ? `✘ 又错了 ${fmt(pts)}` : skipped ? "已跳过，不计分" : "已放弃 0 分"}，正确答案：${q.answer}</span>`;
+  $("curScore").textContent = `得分 ${fmt(score)}`;
+  $("next").textContent = idx === MAX_Q - 1 ? "查看结果" : "下一题";
+  if (pts > 0) autoTimer = setTimeout(next, AUTO_NEXT_MS);   // 答对自动下一题
+  else $("next").classList.remove("hidden");
+}
+
+function next() {
+  if (!locked) return;
+  clearTimeout(autoTimer);
+  if (++idx < MAX_Q) show(); else finish();
+}
+
+function finish() {
+  clearTimeout(autoTimer);
+  $("quiz").classList.add("hidden"); $("result").classList.remove("hidden");
+  const done = records.length, rate = score / FULL;
+  $("finalScore").textContent = `${fmt(score)} / ${FULL}`;
+  $("finalDetail").textContent = `已答 ${done} / ${MAX_Q} 题。` + (done === 0 ? ""
+    : rate === 1 ? "全对，太棒了！"
+    : rate >= 0.8 ? "很不错，再接再厉！" : rate >= 0.6 ? "及格了，多练习口诀吧。" : "还需要加油，再试一次！");
+  $("review").innerHTML = records.map(r =>
+    `<div class="row"><span>${r.text.replace("?", r.answer)}</span>` +
+    `<span class="${r.pts > 0 ? "ok" : "bad"}">${r.skipped ? "跳过" : r.pts === 0 ? "放弃 0" : (r.retried ? "二次 " : "") + fmtPts(r.pts)}</span></div>`).join("");
+}
+
+$("next").onclick = next;
+$("end").onclick = finish;
+$("giveup").onclick = giveUp;
+$("restart").onclick = start;
+document.addEventListener("keydown", e => {
+  if ($("quiz").classList.contains("hidden")) return;
+  if (e.key === "Enter" || e.key === " ") { if (locked) { e.preventDefault(); next(); } return; }
+  if (e.key === "0") { giveUp(); return; }
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= 5 && !locked) {
+    const btn = document.querySelectorAll(".opt")[n - 1];
+    if (btn) btn.click();
+  }
+});
+
+start();
+</script>
+</body>
+</html>
