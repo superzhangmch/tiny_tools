@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>加速度传感器测量</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, system-ui, sans-serif; background: #111; color: #s-eee; }
+  header { padding: 12px 16px; display: flex; align-items: baseline; justify-content: space-between; }
+  #s-steps { font-size: 64px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .sub { color: #999; font-size: 14px; }
+  .stats { display: flex; gap: 16px; padding: 0 16px; font-size: 14px; color: #s-bbb; flex-wrap: wrap; }
+  .stats b { color: #s-fff; font-variant-numeric: tabular-nums; }
+  canvas { display: block; width: 100%; height: 220px; background: #000; margin-top: 8px; touch-action: pan-y; }
+  #s-viewInfo { font-size: 12px; color: #888; padding: 2px 16px; min-height: 16px; }
+  .controls { padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .row { display: flex; gap: 8px; }
+  button { flex: 1; padding: 14px; font-size: 17px; border: 0; border-radius: 10px; background: #2d6cdf; color: #s-fff; }
+  button.secondary { background: #333; }
+  label { font-size: 14px; color: #s-bbb; display: flex; align-items: center; gap: 8px; }
+  input[type=range] { flex: 1; }
+  .legend span { margin-right: 12px; font-size: 12px; }
+  #s-msg { color: #s-f90; font-size: 13px; padding: 0 16px; min-height: 18px; }
+
+  #b-rate { font-size: 64px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #b-wave { height: 200px; }
+  #b-spec { height: 120px; }
+  #b-msg { color: #b-f90; font-size: 13px; padding: 4px 16px; min-height: 18px; }
+  .cap { font-size: 12px; color: #888; padding: 6px 16px 0; }
+  .tip { font-size: 13px; color: #888; padding: 0 16px 24px; line-height: 1.6; }
+  .tabs { position: sticky; top: 0; z-index: 10; display: flex; background: #1b1b1b; border-bottom: 1px solid #333; }
+  .tabs button { flex: 1; border-radius: 0; background: transparent; color: #999; padding: 14px; font-size: 16px; border-bottom: 3px solid transparent; }
+  .tabs button.active { color: #fff; border-bottom-color: #2d6cdf; }
+  section[hidden] { display: none; }
+</style>
+</head>
+<body>
+<nav class="tabs">
+  <button data-tab="step" class="active">🚶 计步</button>
+  <button data-tab="breath">🫁 呼吸</button>
+</nav>
+
+<section id="tab-step">
+<header>
+  <div>
+    <div id="s-steps">0</div>
+    <div class="sub">步</div>
+  </div>
+  <div style="text-align:right">
+    <div class="sub">步频</div>
+    <div style="font-size:28px"><span id="s-cadence">0</span> <span class="sub">步/分</span></div>
+  </div>
+</header>
+
+<div class="stats">
+  <div>采样率 <b id="s-hz">0</b> Hz</div>
+  <div>|a| <b id="s-mag">0.00</b> m/s²</div>
+  <div>时长 <b id="s-dur">0:00</b></div>
+</div>
+
+<div id="s-msg"></div>
+
+<canvas id="s-plot"></canvas>
+<div id="s-viewInfo"></div>
+<div class="legend" style="padding:4px 16px">
+  <span style="color:#ff5c5c">■ x</span>
+  <span style="color:#5cff7a">■ y</span>
+  <span style="color:#5cb8ff">■ z</span>
+  <span style="color:#ffd84d">■ 滤波信号</span>
+  <span style="color:#888">— 阈值</span>
+  <span style="color:#fff">● 步</span>
+</div>
+
+<div class="controls">
+  <div class="row">
+    <button id="s-start">开始</button>
+    <button id="s-reset" class="secondary">清零</button>
+  </div>
+  <label>灵敏度 <input id="s-sens" type="range" min="0.3" max="3" step="0.1" value="1.2"> <span id="s-sensVal">1.2</span></label>
+  <label><input id="s-showRaw" type="checkbox" checked> 显示原始 x/y/z</label>
+</div>
+
+</section>
+
+<section id="tab-breath" hidden>
+<header>
+  <div>
+    <div id="b-rate">--</div>
+    <div class="sub">次/分（频谱）</div>
+  </div>
+  <div style="text-align:right">
+    <div class="sub">峰值计数</div>
+    <div style="font-size:28px"><span id="b-rate2">--</span> <span class="sub">次/分</span></div>
+  </div>
+</header>
+
+<div class="stats">
+  <div>信号质量 <b id="b-quality">--</b></div>
+  <div>采样率 <b id="b-hz">0</b> Hz</div>
+  <div>已采集 <b id="b-dur">0</b> s</div>
+</div>
+<div id="b-msg"></div>
+
+<div class="cap">呼吸波形（最近 30 秒，● = 识别到的一次呼吸）</div>
+<canvas id="b-wave"></canvas>
+<div class="cap">频谱 6–40 次/分（竖线 = 峰值）</div>
+<canvas id="b-spec"></canvas>
+
+<div class="controls">
+  <div class="row"><button id="b-start">开始</button></div>
+</div>
+<div class="tip">
+  用法：平躺，把手机平放在胸口或上腹部，保持不动、正常呼吸。<br>
+  前 15 秒在采集数据，之后每秒更新一次。说话、翻身都会干扰读数。
+</div>
+
+</section>
+
+<script>
+window.__mods = {};
+</script>
+<script>
+(() => {
+  const $ = id => document.getElementById('s-' + id);
+  const canvas = $('plot'), ctx = canvas.getContext('2d');
+
+  // ---- 状态 ----
+  const WINDOW_MS = 8000;          // 屏幕一次显示 8 秒
+  const BUFFER_MS = 60000;         // 保留最近 60 秒，暂停后可拖动回看
+  let viewOffset = 0;              // 暂停时视窗右边界距最后采样点的毫秒数
+  const MIN_STEP_INTERVAL = 280;   // 两步最短间隔 (ms) ≈ 最快 214 步/分
+  const MAX_STEP_INTERVAL = 2000;  // 超过这个间隔，步频归零
+  let samples = [];                // {t, x, y, z, s, thr}
+  let stepMarks = [];              // {t, s}
+  let stepTimes = [];
+  let steps = 0;
+  let running = false;
+  let startTime = 0;
+  let wakeLock = null;
+
+  // 滤波器状态
+  let baseline = null;   // 慢速 EMA：估计重力分量
+  let smooth = 0;        // 快速 EMA：去高频抖动
+  let peakAvg = 1.5;     // 最近峰值的平均幅度，用于自适应阈值
+  let rising = false, candMax = -Infinity, candT = 0;
+  let lastStepT = 0;
+  let hzCount = 0, hzT = performance.now();
+
+  let sensitivity = parseFloat($('sens').value);
+  $('sens').oninput = e => { sensitivity = parseFloat(e.target.value); $('sensVal').textContent = sensitivity.toFixed(1); };
+
+  function threshold() {
+    // 灵敏度越高 -> 阈值越低
+    return Math.max(0.35, peakAvg * 0.45) / sensitivity;
+  }
+
+  function onMotion(e) {
+    const a = e.accelerationIncludingGravity;
+    if (!a || a.x == null) return;
+    const t = performance.now();
+    const x = a.x, y = a.y, z = a.z;
+    const mag = Math.sqrt(x * x + y * y + z * z);
+
+    if (baseline === null) { baseline = mag; smooth = 0; }
+    baseline += (mag - baseline) * 0.02;      // 低通 ~ 去掉重力
+    const hp = mag - baseline;                // 动态加速度
+    smooth += (hp - smooth) * 0.35;           // 再做一次平滑
+    const s = smooth;
+    const thr = threshold();
+
+    // ---- 峰值检测 ----
+    if (s > thr) {
+      if (!rising) { rising = true; candMax = s; candT = t; }
+      else if (s > candMax) { candMax = s; candT = t; }
+    } else if (rising && s < thr * 0.5) {
+      // 信号回落：确认这是一个峰
+      rising = false;
+      if (candT - lastStepT >= MIN_STEP_INTERVAL) {
+        registerStep(candT, candMax);
+      }
+    }
+
+    samples.push({ t, x, y, z, s, thr });
+    const cutoff = t - BUFFER_MS;
+    while (samples.length && samples[0].t < cutoff) samples.shift();
+    while (stepMarks.length && stepMarks[0].t < cutoff) stepMarks.shift();
+
+    hzCount++;
+    $('mag').textContent = mag.toFixed(2);
+  }
+
+  function registerStep(t, peak) {
+    steps++;
+    lastStepT = t;
+    peakAvg = peakAvg * 0.8 + peak * 0.2;
+    stepMarks.push({ t, s: peak });
+    stepTimes.push(t);
+    if (stepTimes.length > 10) stepTimes.shift();
+    $('steps').textContent = steps;
+    if (navigator.vibrate) navigator.vibrate(15);
+  }
+
+  // ---- 绘图 ----
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = canvas.clientWidth * dpr;
+    canvas.height = canvas.clientHeight * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function maxOffset() {
+    if (samples.length < 2) return 0;
+    return Math.max(0, samples[samples.length - 1].t - samples[0].t - WINDOW_MS);
+  }
+  // 二分找视窗内的采样点
+  function lowerBound(t) {
+    let lo = 0, hi = samples.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; samples[m].t < t ? lo = m + 1 : hi = m; }
+    return lo;
+  }
+  function visibleSamples(a, b) {
+    return samples.slice(Math.max(0, lowerBound(a) - 1), lowerBound(b) + 1);
+  }
+
+  // ---- 暂停后拖动回看 ----
+  let dragX = null;
+  canvas.addEventListener('pointerdown', e => {
+    if (running) return;
+    dragX = e.clientX;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (dragX === null) return;
+    const dx = e.clientX - dragX;
+    dragX = e.clientX;
+    // 手指向右拖 = 看更早的数据
+    viewOffset += dx / canvas.clientWidth * WINDOW_MS;
+  });
+  const endDrag = () => { dragX = null; };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('dblclick', () => { viewOffset = 0; });
+
+  function draw() {
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    ctx.clearRect(0, 0, W, H);
+    const realNow = performance.now();
+    // 停止后冻结时间轴：以最后一个采样点为右边界，曲线不再滚动
+    const endT = running || !samples.length ? realNow : samples[samples.length - 1].t;
+    if (running) viewOffset = 0;
+    viewOffset = Math.max(0, Math.min(viewOffset, maxOffset()));
+    const now = endT - viewOffset;           // 视窗右边界
+    const t0 = now - WINDOW_MS;
+    const tx = t => W - (now - t) / WINDOW_MS * W;
+    // 只画视窗内（左右各多一点保证线连续）的点
+    const vis = visibleSamples(t0 - 200, now + 200);
+    const showRaw = $('showRaw').checked;
+
+    // 网格
+    ctx.strokeStyle = '#222'; ctx.lineWidth = 1;
+    for (let i = 1; i < 8; i++) {
+      const x = W * i / 8;
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    }
+
+    // 上半区：原始 x/y/z (±20 m/s²)
+    if (showRaw) {
+      const rawH = H * 0.45, rawMid = rawH / 2;
+      const ry = v => rawMid - v / 20 * rawMid;
+      [['x', '#ff5c5c'], ['y', '#5cff7a'], ['z', '#5cb8ff']].forEach(([k, c]) => {
+        ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.beginPath();
+        vis.forEach((p, i) => { const X = tx(p.t), Y = ry(p[k]); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+        ctx.stroke();
+      });
+      ctx.strokeStyle = '#333'; ctx.beginPath(); ctx.moveTo(0, rawH); ctx.lineTo(W, rawH); ctx.stroke();
+    }
+
+    // 下半区（或全屏）：滤波信号 + 阈值 + 步点
+    const top = showRaw ? H * 0.45 : 0;
+    const h = H - top, mid = top + h / 2;
+    const range = Math.max(3, peakAvg * 1.8);
+    const fy = v => mid - v / range * (h / 2);
+
+    ctx.strokeStyle = '#444'; ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(W, mid); ctx.stroke();
+
+    ctx.strokeStyle = '#888'; ctx.setLineDash([4, 4]); ctx.beginPath();
+    vis.forEach((p, i) => { const X = tx(p.t), Y = fy(p.thr); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+    ctx.stroke(); ctx.setLineDash([]);
+
+    ctx.strokeStyle = '#ffd84d'; ctx.lineWidth = 2; ctx.beginPath();
+    vis.forEach((p, i) => { const X = tx(p.t), Y = fy(p.s); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff';
+    stepMarks.forEach(m => { if (m.t < t0 || m.t > now) return; ctx.beginPath(); ctx.arc(tx(m.t), fy(m.s), 4, 0, Math.PI * 2); ctx.fill(); });
+
+    // 暂停时：底部画位置条 + 提示
+    if (!running && samples.length) {
+      const total = endT - samples[0].t;
+      if (total > WINDOW_MS) {
+        const bw = W * WINDOW_MS / total;
+        const bx = W * (t0 - samples[0].t) / total;
+        ctx.fillStyle = '#333'; ctx.fillRect(0, H - 4, W, 4);
+        ctx.fillStyle = '#2d6cdf'; ctx.fillRect(bx, H - 4, bw, 4);
+      }
+      const back = (viewOffset / 1000).toFixed(1);
+      $('viewInfo').textContent = `已暂停 · 共 ${(total / 1000).toFixed(0)}s · 视窗 -${back}s ~ -${(viewOffset / 1000 + WINDOW_MS / 1000).toFixed(1)}s · 左右拖动回看，双击回到最新`;
+    } else {
+      $('viewInfo').textContent = '';
+    }
+
+    // 统计
+    if (realNow - hzT >= 1000) {
+      $('hz').textContent = Math.round(hzCount * 1000 / (realNow - hzT));
+      hzCount = 0; hzT = realNow;
+    }
+    if (stepTimes.length >= 2 && endT - lastStepT < MAX_STEP_INTERVAL) {
+      const span = stepTimes[stepTimes.length - 1] - stepTimes[0];
+      $('cadence').textContent = Math.round((stepTimes.length - 1) / span * 60000);
+    } else {
+      $('cadence').textContent = 0;
+    }
+    if (running) {
+      const sec = Math.floor((Date.now() - startTime) / 1000);
+      $('dur').textContent = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+    }
+
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+
+  // ---- 控制 ----
+  async function start() {
+    $('msg').textContent = '';
+    if (!window.isSecureContext) {
+      $('msg').textContent = '⚠️ 需要 HTTPS 才能读取传感器（当前不是安全上下文）';
+    }
+    if (typeof DeviceMotionEvent === 'undefined') {
+      $('msg').textContent = '⚠️ 此浏览器不支持 DeviceMotionEvent';
+      return;
+    }
+    // iOS 13+ 需要用户手势触发授权
+    if (typeof DeviceMotionEvent.requestPermission === 'function') {
+      try {
+        const r = await DeviceMotionEvent.requestPermission();
+        if (r !== 'granted') { $('msg').textContent = '⚠️ 未授权运动传感器'; return; }
+      } catch (err) { $('msg').textContent = '⚠️ 授权失败: ' + err; return; }
+    }
+    window.addEventListener('devicemotion', onMotion);
+    running = true;
+    startTime = Date.now();
+    $('start').textContent = '停止';
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (_) {}
+    setTimeout(() => { if (hzCount === 0 && samples.length === 0) $('msg').textContent = '⚠️ 没收到传感器数据：检查是否 HTTPS / 是否允许"运动与方向"访问'; }, 1500);
+  }
+
+  function stop() {
+    window.removeEventListener('devicemotion', onMotion);
+    running = false;
+    $('start').textContent = '开始';
+    wakeLock?.release?.(); wakeLock = null;
+  }
+
+  $('start').onclick = () => running ? stop() : start();
+  $('reset').onclick = () => {
+    steps = 0; stepTimes = []; stepMarks = []; samples = [];
+    baseline = null; peakAvg = 1.5; lastStepT = 0; rising = false;
+    startTime = Date.now();
+    $('steps').textContent = 0; $('dur').textContent = '0:00';
+  };
+  document.addEventListener('visibilitychange', async () => {
+    if (running && document.visibilityState === 'visible') {
+      try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (_) {}
+    }
+  });
+  window.__mods['s-'] = { stop: () => { if (running) stop(); } };
+})();
+</script>
+<script>
+(() => {
+  const $ = id => document.getElementById('b-' + id);
+  const FS = 10;                 // 重采样到 10 Hz（呼吸信号 < 1 Hz，足够）
+  const BIN = 1000 / FS;
+  const WIN_S = 30;              // 分析窗口 30 秒
+  const KEEP = 60 * FS;          // 保留 60 秒
+  const MIN_S = 15;              // 至少 15 秒才出结果
+  const F_LO = 0.1, F_HI = 0.67; // 6–40 次/分
+
+  let bins = [];                 // 每 100ms 一个点 {x,y,z,motion}
+  let acc = null;                // 当前 bin 的累加
+  let running = false, wakeLock = null, hzCount = 0, hzT = performance.now();
+  let result = null;             // 最近一次分析结果
+
+  function onMotion(e) {
+    const a = e.accelerationIncludingGravity;
+    if (!a || a.x == null) return;
+    const t = performance.now();
+    hzCount++;
+    if (!acc) acc = { t0: t, n: 0, x: 0, y: 0, z: 0, xx: 0, yy: 0, zz: 0 };
+    acc.n++; acc.x += a.x; acc.y += a.y; acc.z += a.z;
+    acc.xx += a.x * a.x; acc.yy += a.y * a.y; acc.zz += a.z * a.z;
+    if (t - acc.t0 >= BIN) {
+      const n = acc.n, mx = acc.x / n, my = acc.y / n, mz = acc.z / n;
+      // bin 内方差 = 高频抖动，用来判断是否在动
+      const motion = Math.sqrt(Math.max(0, acc.xx / n - mx * mx + acc.yy / n - my * my + acc.zz / n - mz * mz));
+      bins.push({ x: mx, y: my, z: mz, motion });
+      if (bins.length > KEEP) bins.shift();
+      acc = null;
+    }
+  }
+
+  // ---- 信号处理 ----
+  // 3 轴 -> 1 维：PCA 取方差最大方向（幂迭代求 3x3 协方差的主特征向量）
+  function project(seg) {
+    const n = seg.length;
+    let mx = 0, my = 0, mz = 0;
+    seg.forEach(p => { mx += p.x; my += p.y; mz += p.z; });
+    mx /= n; my /= n; mz /= n;
+    const c = [[0,0,0],[0,0,0],[0,0,0]];
+    const d = seg.map(p => [p.x - mx, p.y - my, p.z - mz]);
+    d.forEach(v => { for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) c[i][j] += v[i] * v[j]; });
+    let e = [1, 1, 1];
+    for (let k = 0; k < 30; k++) {
+      const ne = [0, 1, 2].map(i => c[i][0] * e[0] + c[i][1] * e[1] + c[i][2] * e[2]);
+      const norm = Math.hypot(...ne) || 1;
+      e = ne.map(v => v / norm);
+    }
+    return d.map(v => v[0] * e[0] + v[1] * e[1] + v[2] * e[2]);
+  }
+
+  function movingAvg(arr, w) {
+    const out = new Array(arr.length), h = w >> 1;
+    let s = 0, cnt = 0;
+    // 简单滑窗（中心对齐）
+    for (let i = 0; i < arr.length; i++) {
+      let sum = 0, c = 0;
+      for (let j = Math.max(0, i - h); j <= Math.min(arr.length - 1, i + h); j++) { sum += arr[j]; c++; }
+      out[i] = sum / c;
+    }
+    return out;
+  }
+
+  function analyze() {
+    const n = Math.min(bins.length, WIN_S * FS);
+    if (n < MIN_S * FS) return null;
+    const seg = bins.slice(-n);
+    let sig = project(seg);
+    // 带通：减去 10 秒均值（去漂移）+ 0.5 秒平滑（去抖动）
+    const trend = movingAvg(sig, 10 * FS);
+    sig = sig.map((v, i) => v - trend[i]);
+    sig = movingAvg(sig, 5);
+
+    // 频谱：Hann 窗 + 在 6–40 次/分范围内直接做细粒度 DFT
+    const win = sig.map((v, i) => v * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1))));
+    const spec = [];
+    let best = 0, bestF = 0, total = 0;
+    for (let f = F_LO; f <= F_HI; f += 0.002) {
+      let re = 0, im = 0;
+      for (let i = 0; i < n; i++) {
+        const ph = 2 * Math.PI * f * i / FS;
+        re += win[i] * Math.cos(ph); im -= win[i] * Math.sin(ph);
+      }
+      const p = re * re + im * im;
+      spec.push({ f, p });
+      total += p;
+      if (p > best) { best = p; bestF = f; }
+    }
+    // 质量：峰值 ±0.03Hz 内能量占全频段比例
+    let near = 0;
+    spec.forEach(s => { if (Math.abs(s.f - bestF) <= 0.03) near += s.p; });
+    const quality = total > 0 ? near / total : 0;
+
+    // 时域峰值计数（带回差，两次呼吸至少间隔 1.5 秒）
+    const sd = Math.sqrt(sig.reduce((a, v) => a + v * v, 0) / n) || 1e-9;
+    const hi = 0.3 * sd, lo = -0.3 * sd;
+    const peaks = [];
+    let armed = true, candI = -1;
+    for (let i = 0; i < n; i++) {
+      if (armed && sig[i] > hi) {
+        if (candI < 0 || sig[i] > sig[candI]) candI = i;
+      }
+      if (candI >= 0 && sig[i] < lo) {
+        if (!peaks.length || candI - peaks[peaks.length - 1] >= 1.5 * FS) peaks.push(candI);
+        candI = -1;
+      }
+    }
+    let rate2 = null;
+    if (peaks.length >= 3) rate2 = (peaks.length - 1) / ((peaks[peaks.length - 1] - peaks[0]) / FS) * 60;
+
+    // 是否在动：最近 3 秒的 bin 内抖动
+    const recent = bins.slice(-3 * FS);
+    const motion = recent.reduce((a, b) => a + b.motion, 0) / recent.length;
+
+    return { sig, spec, bestF, quality, peaks, rate2, motion, sd };
+  }
+
+  // ---- 绘图 ----
+  function setup(c) {
+    const dpr = window.devicePixelRatio || 1;
+    c.width = c.clientWidth * dpr; c.height = c.clientHeight * dpr;
+    const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return ctx;
+  }
+  let wctx, sctx;
+  const resize = () => { wctx = setup($('wave')); sctx = setup($('spec')); };
+  window.addEventListener('resize', resize); resize();
+
+  function drawWave(r) {
+    const c = $('wave'), W = c.clientWidth, H = c.clientHeight;
+    wctx.clearRect(0, 0, W, H);
+    wctx.strokeStyle = '#222';
+    for (let s = 5; s < WIN_S; s += 5) { const x = W * s / WIN_S; wctx.beginPath(); wctx.moveTo(x, 0); wctx.lineTo(x, H); wctx.stroke(); }
+    wctx.strokeStyle = '#333'; wctx.beginPath(); wctx.moveTo(0, H / 2); wctx.lineTo(W, H / 2); wctx.stroke();
+    if (!r) return;
+    const n = r.sig.length, max = Math.max(...r.sig.map(Math.abs)) || 1;
+    const X = i => W - (n - 1 - i) / (WIN_S * FS) * W;
+    const Y = v => H / 2 - v / max * (H / 2 - 10);
+    wctx.strokeStyle = '#4dd2ff'; wctx.lineWidth = 2; wctx.beginPath();
+    r.sig.forEach((v, i) => i ? wctx.lineTo(X(i), Y(v)) : wctx.moveTo(X(i), Y(v)));
+    wctx.stroke();
+    wctx.fillStyle = '#fff';
+    r.peaks.forEach(i => { wctx.beginPath(); wctx.arc(X(i), Y(r.sig[i]), 4, 0, Math.PI * 2); wctx.fill(); });
+  }
+
+  function drawSpec(r) {
+    const c = $('spec'), W = c.clientWidth, H = c.clientHeight;
+    sctx.clearRect(0, 0, W, H);
+    const fx = f => (f - F_LO) / (F_HI - F_LO) * W;
+    sctx.fillStyle = '#666'; sctx.font = '11px sans-serif';
+    [10, 15, 20, 25, 30, 35].forEach(bpm => { const x = fx(bpm / 60); sctx.fillRect(x, H - 14, 1, 4); sctx.fillText(bpm, x - 6, H - 2); });
+    if (!r) return;
+    const max = Math.max(...r.spec.map(s => s.p)) || 1;
+    sctx.strokeStyle = '#ffd84d'; sctx.lineWidth = 2; sctx.beginPath();
+    r.spec.forEach((s, i) => { const x = fx(s.f), y = (H - 18) * (1 - s.p / max) + 2; i ? sctx.lineTo(x, y) : sctx.moveTo(x, y); });
+    sctx.stroke();
+    sctx.strokeStyle = '#ff5c5c'; sctx.beginPath(); sctx.moveTo(fx(r.bestF), 0); sctx.lineTo(fx(r.bestF), H - 16); sctx.stroke();
+  }
+
+  // 每秒分析一次
+  setInterval(() => {
+    const now = performance.now();
+    $('hz').textContent = Math.round(hzCount * 1000 / (now - hzT)); hzCount = 0; hzT = now;
+    if (!running) return;
+    $('dur').textContent = Math.floor(bins.length / FS);
+    result = analyze();
+    if (!result) {
+      $('msg').textContent = bins.length ? `采集中… 还需 ${Math.ceil(MIN_S - bins.length / FS)} 秒，请保持静止` : $('msg').textContent;
+      return;
+    }
+    const q = result.quality;
+    $('quality').textContent = q > 0.5 ? '好' : q > 0.3 ? '一般' : '差';
+    $('quality').style.color = q > 0.5 ? '#5cff7a' : q > 0.3 ? '#ffd84d' : '#ff5c5c';
+    $('rate').textContent = q > 0.2 ? (result.bestF * 60).toFixed(1) : '--';
+    $('rate2').textContent = result.rate2 ? result.rate2.toFixed(1) : '--';
+    $('msg').textContent = result.motion > 0.15 ? '⚠️ 检测到晃动，读数可能不准，请保持静止'
+                         : q <= 0.3 ? '信号较弱：试试平躺，把手机放在胸口/上腹部' : '';
+  }, 1000);
+
+  function loop() {
+    if (running) { drawWave(result); drawSpec(result); }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  async function start() {
+    $('msg').textContent = '';
+    if (!window.isSecureContext) $('msg').textContent = '⚠️ 需要 HTTPS 才能读取传感器';
+    if (typeof DeviceMotionEvent === 'undefined') { $('msg').textContent = '⚠️ 此浏览器不支持 DeviceMotionEvent'; return; }
+    if (typeof DeviceMotionEvent.requestPermission === 'function') {
+      try {
+        if (await DeviceMotionEvent.requestPermission() !== 'granted') { $('msg').textContent = '⚠️ 未授权运动传感器'; return; }
+      } catch (err) { $('msg').textContent = '⚠️ 授权失败: ' + err; return; }
+    }
+    bins = []; acc = null; result = null;
+    window.addEventListener('devicemotion', onMotion);
+    running = true;
+    $('start').textContent = '停止';
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (_) {}
+  }
+  function stop() {
+    window.removeEventListener('devicemotion', onMotion);
+    running = false;   // 停止后画面保持最后一帧
+    $('start').textContent = '开始';
+    wakeLock?.release?.(); wakeLock = null;
+  }
+  $('start').onclick = () => running ? stop() : start();
+  window.__mods['b-'] = { stop: () => { if (running) stop(); } };
+})();
+</script>
+<script>
+// ---- Tab 切换：切走时停止另一个测量（数据和画面保留），并重新计算画布尺寸 ----
+document.querySelectorAll('.tabs button').forEach(btn => {
+  btn.onclick = () => {
+    const tab = btn.dataset.tab;
+    document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b === btn));
+    document.getElementById('tab-step').hidden = tab !== 'step';
+    document.getElementById('tab-breath').hidden = tab !== 'breath';
+    window.__mods[tab === 'step' ? 'b-' : 's-'].stop();
+    window.dispatchEvent(new Event('resize'));
+  };
+});
+</script>
+</body>
+</html>
