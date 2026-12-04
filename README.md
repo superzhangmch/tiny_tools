@@ -1,19 +1,15 @@
 # 多个小工具
-- 《说文解字》检索: chinese_charactor/shuowenjiezi_search.html
-- 查异体字：回字的多种写法 chinese_charactor/fanyiti.htm
-- 汉字笔画检索 chinese_charactor/bihua.html
-- 找字：根据拼音与笔顺找字 chinese_charactor/py_bh_find.html
-- 成语检索、成语接龙 chengyu_search.html
-- 五子棋（CNN 模仿 Rapfi + MCTS，纯浏览器推理，手机可玩）: demo/games/gomoku/index.html [online](https://superzhangmch.github.io/tiny_tools/demo/games/gomoku/index.html)
-- 俄罗斯方块（AI 自动玩 / 自己玩，盘面上方是 AI 对每个旋转角度、每个平移位置的评分曲线）: demo/games/tetris/index.html [online](https://superzhangmch.github.io/tiny_tools/demo/games/tetris/index.html)
-- 1024 / 2048（V 网络 + expectimax 搜索，纯浏览器 float16 推理，CNN 和 MLP 各一个（各约 270 KB），手机可玩；AI 自动玩 / 单步 / 自己玩，右侧面板显示网络对四个方向的预期得分，自动玩时先亮箭头标出 AI 接下来要走的方向，可选搜索深度 1–3）: demo/games/1024/index.html [online](https://superzhangmch.github.io/tiny_tools/demo/games/1024/index.html)
-- 象棋（CNN 模仿 Pikafish + MCTS，纯浏览器 int8 推理，四种策略头可选（每种 4–7 MB，选到才下载），手机可玩；热力图/调试模式可看模型认为哪些着法、每颗子的落点分布）: demo/games/xiangqi/index.html [online](https://superzhangmch.github.io/tiny_tools/demo/games/xiangqi/index.html)
-- 黑白棋（Edax 标注的小 CNN + 剪枝搜索，纯浏览器 int8 推理，每个模型不到 1 MB，手机可玩；可选两种模型、纯 CNN / 加规则 / 搜索三档，可看网络认为的好走法，可让子）: demo/games/othello/index.html [online](https://superzhangmch.github.io/tiny_tools/demo/games/othello/index.html)
-- 魔方 3x3（小模型 + beam search，纯浏览器推理，手机可玩）: demo/games/rubiks_cube/index.html [online](https://superzhangmch.github.io/tiny_tools/demo/games/rubiks_cube/index.html)
-- 魔方还原（手机拍 6 张实物魔方 → 浏览器里读色、还原出整个魔方 → 用上面的小模型求解，3D 魔方 + 箭头一步步指导你还原；纯网页，无服务端）: demo/games/rubiks_cube/scan/index.html [online](https://superzhangmch.github.io/tiny_tools/demo/games/rubiks_cube/scan/index.html)
-- 写诗 / 写词（7M 字符级 GPT 从零训练，诗经 GRPO 调过；纯浏览器 int8 推理，诗、词各约 7 MB，用到才下载；生成后按平水韵 / 词林正韵逐字校验平仄、押韵、字数，词还和标杆词逐句对照；主题可下拉选组合）: demo/poem_gen/index.html [online](https://superzhangmch.github.io/tiny_tools/demo/poem_gen/index.html)
-- 物理模拟（只给最底层定律，让公式自己涌现）: demo/physics/windtunnel.html / demo/physics/idealgas.html / demo/physics/idealgas_kelvin.html / demo/physics/blackbody.html / demo/physics/catenary.html / demo/physics/catenary_compare.html / demo/physics/cloth3d.html / demo/physics/solarsystem.html / demo/physics/fermat_light.html
-  
+
+### 游戏
+
+- 游戏
+  - 五子棋 [online](https://superzhangmch.github.io/tiny_tools/demo/games/gomoku/index.html)
+  - 俄罗斯方块: [online](https://superzhangmch.github.io/tiny_tools/demo/games/tetris/index.html)
+  - 1024 / 2048 [online](https://superzhangmch.github.io/tiny_tools/demo/games/1024/index.html)
+  - 象棋 demo/games/xiangqi/index.html [online](https://superzhangmch.github.io/tiny_tools/demo/games/xiangqi/index.html)
+  - 黑白棋 [online](https://superzhangmch.github.io/tiny_tools/demo/games/othello/index.html)
+  - 魔方 3x3 [online](https://superzhangmch.github.io/tiny_tools/demo/games/rubiks_cube/index.html)
+    - 魔方拍照, 跟着还原 [online](https://superzhangmch.github.io/tiny_tools/demo/games/rubiks_cube/scan/index.html)
 
 ### 物理模拟：从最基本的物理定律出发，让宏观公式自己涌现
 思路都一样——代码里只写最底层的微观规则，宏观定律（气体状态方程、麦克斯韦分布、普朗克谱、悬链线 cosh 等）不是硬编码的，而是模拟跑出来后**测量/涌现**出来的。均为单文件、浏览器直接打开。
@@ -39,28 +35,32 @@
 - **学习笔记：理想气体 & 统计力学** [理想气体_统计力学_学习笔记.md](理想气体_统计力学_学习笔记.md)
   - 从 idealgas 模拟追问出来的一篇笔记：温度=平均动能、k_B、能量均分、PV=NkT、玻尔兹曼/麦克斯韦分布怎么来的、平衡态怎么衡量、统计力学 vs 热力学。
 
-### 《说文解字》检索: chinese_charactor/shuowenjiezi_search.html
-- [online](https://superzhangmch.github.io/tiny_tools/chinese_charactor/shuowenjiezi_search.html)
-- 或下载后浏览器直接使用。不过需要把北师大篆体字体弄好。
-![image](https://github.com/user-attachments/assets/92c5f195-e6a1-4e7a-bab1-ae5abce5af14)
+----
 
-### 查异体、繁体：回字的多种写法 chinese_charactor/fanyiti.htm
-- [online](https://superzhangmch.github.io/tiny_tools/chinese_charactor/fanyiti.htm) 或下载后浏览器直接打开使用。
-![image](https://github.com/user-attachments/assets/933fcf78-fe07-4fda-a43f-729fb142845a)
+### 汉字/中文
 
-### 汉字笔画检索 chinese_charactor/bihua.html
-- [online](https://superzhangmch.github.io/tiny_tools/chinese_charactor/bihua.html) 或下载后浏览器直接打开使用。
-- 笔画"横竖撇捺折"对应 12345
-- 支持通配符：`?`代表任意一个笔画，`*`代表0到任意多个笔画。把一部分括号括起来后，其后的 `\1` 可以表示匹配括号内的。
-  - 举例：品字形：`(*)\1\1\1`。叕字形：`(*)\1\1\1`。左边是“亻”，右边是品字形：`32(*)\1\1`
-  ![image](https://github.com/user-attachments/assets/eacff951-f20f-4ac5-9e7e-2f4f8b51ebaf)
+- 《说文解字》检索: chinese_charactor/shuowenjiezi_search.html
+  - [online](https://superzhangmch.github.io/tiny_tools/chinese_charactor/shuowenjiezi_search.html)
+  - 或下载后浏览器直接使用。不过需要把北师大篆体字体弄好。
+  - ![image](https://github.com/user-attachments/assets/92c5f195-e6a1-4e7a-bab1-ae5abce5af14)
 
-### 成语检索、成语接龙 chengyu_search.html
-- [online](https://superzhangmch.github.io/tiny_tools/chengyu_search.html) 或下载后浏览器直接打开使用。
+-  查异体、繁体：回字的多种写法 chinese_charactor/fanyiti.htm
+  - [online](https://superzhangmch.github.io/tiny_tools/chinese_charactor/fanyiti.htm) 或下载后浏览器直接打开使用。
+  - ![image](https://github.com/user-attachments/assets/933fcf78-fe07-4fda-a43f-729fb142845a)
 
-### 找字：知道大概发音与大概字形找字 chinese_charactor/py_bh_find.html
-- 一个字，想不起来怎么写了，读音拿不准，字形拿不准。那么就用拼音的一部分与字形笔顺的一部分，来找字。 [online](https://superzhangmch.github.io/tiny_tools/chinese_charactor/py_bh_find.html)
-- 比如图中找一个字：字形里有个者字，读音拼音以o或e结尾
-  
-  ![image](https://github.com/user-attachments/assets/2a77a3bb-86eb-4078-801f-b1a54dcd1485)
+- 汉字笔画检索 chinese_charactor/bihua.html
+  - [online](https://superzhangmch.github.io/tiny_tools/chinese_charactor/bihua.html) 或下载后浏览器直接打开使用。
+  - 笔画"横竖撇捺折"对应 12345
+  - 支持通配符：`?`代表任意一个笔画，`*`代表0到任意多个笔画。把一部分括号括起来后，其后的 `\1` 可以表示匹配括号内的。
+    - 举例：品字形：`(*)\1\1\1`。叕字形：`(*)\1\1\1`。左边是“亻”，右边是品字形：`32(*)\1\1`
+    - ![image](https://github.com/user-attachments/assets/eacff951-f20f-4ac5-9e7e-2f4f8b51ebaf)
 
+- 成语检索、成语接龙 chengyu_search.html
+  - [online](https://superzhangmch.github.io/tiny_tools/chengyu_search.html) 或下载后浏览器直接打开使用。
+
+- 找字：知道大概发音与大概字形找字 chinese_charactor/py_bh_find.html
+  - 一个字，想不起来怎么写了，读音拿不准，字形拿不准。那么就用拼音的一部分与字形笔顺的一部分，来找字。 [online](https://superzhangmch.github.io/tiny_tools/chinese_charactor/py_bh_find.html)
+  - 比如图中找一个字：字形里有个者字，读音拼音以o或e结尾
+  - ![image](https://github.com/user-attachments/assets/2a77a3bb-86eb-4078-801f-b1a54dcd1485)
+
+- 写诗 / 写词（7M 字符级 GPT 从零训练，诗经 GRPO 调过；纯浏览器 int8 推理，诗、词各约 7 MB，用到才下载；生成后按平水韵 / 词林正韵逐字校验平仄、押韵、字数，词还和标杆词逐句对照；主题可下拉选组合）: demo/poem_gen/index.html [online](https://superzhangmch.github.io/tiny_tools/demo/poem_gen/index.html)
