@@ -65,12 +65,21 @@ async function getCls() { if (clsNet !== undefined) return clsNet; clsNet = null
 let detNet = undefined;   // DetGPU (WebGPU detector, v1 and v2) or null when unavailable -> worker strips
 async function getDet() { if (detNet !== undefined) return detNet; detNet = null; try { if (!navigator.gpu || window.__noDetGpu) return null; detNet = await DetGPU.create(man, await getBin()); } catch (e) { detNet = null; } return detNet; }
 async function getFlow() { if (flowNet) return flowNet; if (!man.flow) throw new Error("这个页面没有 flow 模型"); if (!navigator.gpu) throw new Error("浏览器不支持 WebGPU"); status("加载 flow 模型…"); flowNet = await FlowGPU.create(man.flow.man, man.flow.bin); return flowNet; }
-(async () => {
-  const MODEL = new URLSearchParams(location.search).get("model") || "seal_ocr_small"; document.title = MODEL.startsWith("seal") ? "篆体 OCR" : "OCR"; $("layout").value = MODEL.startsWith("seal") ? "v" : "h"; $("sizef").checked = MODEL.startsWith("seal"); /* the 0.8-1.2 size filter suits calligraphy / printed text; handwriting varies too much (it dropped 31 of 87 characters on a handwritten page) */ const mres = await fetch(`checkpoint/${MODEL}.json`); if (!mres.ok) throw new Error(`模型 json 下载失败: HTTP ${mres.status}`); manText = await mres.text(); try { man = JSON.parse(manText); } catch (e) { throw new Error("模型 json 不是 JSON, 开头: " + JSON.stringify(manText.slice(0, 60))); } if (!man.flow || !navigator.gpu) { document.querySelector("input[value=flow]").disabled = true; $("fsteps").disabled = true; $("flowinfo").textContent = !navigator.gpu ? "(需要 WebGPU)" : "(本页无此模型)"; } if (man.glyphs) fetch(man.glyphs).then(r => r.arrayBuffer()).then(b => { glyphs = b; if (last) showResult(); }); if (man.glyphs) $("srchrow").style.display = "block"; $("onrow").style.display = "block";      // not needed to start   // classes + layer table (weights stay in the workers)
+const MODEL = new URLSearchParams(location.search).get("model") || "seal_ocr_small";
+document.title = MODEL.startsWith("seal") ? "篆体 OCR" : "OCR"; $("layout").value = MODEL.startsWith("seal") ? "v" : "h"; $("sizef").checked = MODEL.startsWith("seal");
+$("srchrow").style.display = "block"; $("onrow").style.display = "block"; $("shot").disabled = false; $("shot").textContent = "拍照 / 选图"; status("点“拍照 / 选图”。模型在选图时才开始加载，字形在第一次要显示时才加载。");
+// everything is loaded on demand, each part by itself:  manifest (73 KB, classes) -> ensureMan;  OCR weights + worker threads (2.5 MB) -> ensureModel (starts when you press 拍照 / 选图, or at recognition);  seal glyph file (2.3 MB) -> ensureGlyphs (first time a glyph card is drawn);  online model -> getSeq (when its box is ticked)
+let manP = null, initP = null, glyphP = null;
+function ensureMan() { return manP || (manP = (async () => {
+  const MAN_URL = `checkpoint/${MODEL}.json`; const mres = await fetch(MAN_URL); if (!mres.ok) throw new Error(`模型 json 下载失败: HTTP ${mres.status}`); manText = await mres.text(); try { man = JSON.parse(manText); } catch (e) { throw new Error("模型 json 不是 JSON, 开头: " + JSON.stringify(manText.slice(0, 60))); } if (!man.flow || !navigator.gpu) { document.querySelector("input[value=flow]").disabled = true; $("fsteps").disabled = true; $("flowinfo").textContent = !navigator.gpu ? "(需要 WebGPU)" : "(本页无此模型)"; } 
+})().catch(e => { manP = null; status("错误: " + (e.message || e)); throw e; })); }
+function ensureModel() { return initP || (initP = (async () => {
+  await ensureMan(); status("加载模型…");
   for (let i = 0; i < N; i++) { const w = new Worker("ocr_worker.js"); w.readyP = new Promise(r => { w._ready = r; }); w.onmessage = e => { const m = e.data; if (m.type === "ready") w._ready(); else if (m.type === "error") status("错误: " + m.msg); else { pending[m.id](m); } }; workers.push(w); }
   const buf = await getBin(); workers.forEach(w => w.postMessage({ type: "init", manText, buf }));      // each worker gets a copy of the one downloaded buffer; they initialise in the background, the page does not wait for them
-  $("shot").disabled = false; $("shot").textContent = "拍照 / 选图"; status(`模型已加载 (${N} 个线程)。点“拍照 / 选图”。`);
-})();
+  status(`模型已加载 (${N} 个线程)。`);
+})().catch(e => { initP = null; status("错误 [加载模型]: " + (e.message || e)); throw e; })); }
+function ensureGlyphs() { if (glyphs) return Promise.resolve(); return glyphP || (glyphP = (async () => { await ensureMan(); if (!man.glyphs) return; const r = await fetch(man.glyphs); if (!r.ok) throw new Error("字形文件 HTTP " + r.status); glyphs = await r.arrayBuffer(); if (last) showResult(); })().catch(e => { glyphP = null; console.warn("glyphs:", e); })); }
 async function call(w, msg) { await w.readyP; return new Promise(res => { const id = ++jobId; pending[id] = m => { delete pending[id]; res(m); }; w.postMessage({ ...msg, id }); }); }
 
 // ---- seal-script reference glyph of a class (stroke polylines from checkpoint/seal_glyphs.bin) + candidate cards ----
@@ -116,7 +125,9 @@ async function ensureImages() {   // original crop / high-resolution skeleton / 
   if (!L.imgs.skel) { const per = Math.ceil(dets.length / workers.length) || 1; L.imgs.skel = (await Promise.all(workers.map((_, i) => dets.slice(i * per, (i + 1) * per)).map((g, i) => g.length ? call(workers[i], { type: "thinimgs", bin: pre.bin, W: pre.W, H: pre.H, quads: g.map(d => L.toBin(pre, d.quad)) }).then(m => m.res) : []))).flat(); }
   if (!L.imgs.flow) { if (L.mode === "flow" && L.flowImgs) L.imgs.flow = L.flowImgs; else if (man.flow && navigator.gpu) { try { const fg = await getFlow(), st = +$("fsteps").value; L.imgs.flow = await Promise.all(dets.map(d => fg.run(OCRJS.crop64(pre.bin, pre.W, pre.H, L.toBin(pre, d.quad), 128), st))); } catch (e) { L.imgs.flow = null; } } }
 }
-function showResult() {   // draw boxes + candidate list from the last recognition; the 50 % checkbox only filters what is shown
+function showResult() {
+  if (!glyphs) ensureGlyphs();      // first time glyph cards are needed
+   // draw boxes + candidate list from the last recognition; the 50 % checkbox only filters what is shown
   if (!last) return; const { r, pre, rx, ry, k, mode, flowImgs, toBin, t0, gpu, detGpu, dropped } = last, idxOf = new Map(r.items.map((it, i) => [it, i])), only = $("p50").checked, shown = r.lines.flat(), idx = new Map(); shown.forEach((it, i) => idx.set(it, i));
   boxes = shown.map(it => ({ char: it.char, col: it.p > 0.6 ? "#16a34a" : it.p > 0.3 ? "#f59e0b" : "#ef4444", label: man.topk ? `${idx.get(it) + 1}:${it.char}` : it.char, fs: Math.max(14, it.size * k * 0.42), quad: it.quad.map(q => [rx + q[0] * k, ry + q[1] * k]) })); draw();
   if (man.topk) {   // one row per position: the picture(s) given to / made for the classifier + its top-5 candidates
@@ -141,6 +152,7 @@ const fmtErr = e => `${e}${e && e.stack ? " | " + String(e.stack).split("\n").sl
 window.addEventListener("unhandledrejection", e => status("错误(未捕获): " + fmtErr(e.reason)));
 window.addEventListener("error", e => status("错误(脚本): " + (e.message || e.error)));
 async function recognise() {
+  try { await ensureModel(); } catch (e) { return; }
   $("shot").disabled = $("go").disabled = true; const t0 = performance.now(), r0 = sel ? sel : { x: 0, y: 0, w: photo.width, h: photo.height }, rx = Math.round(r0.x), ry = Math.round(r0.y), rw = Math.round(r0.w), rh = Math.round(r0.h);
   const s = Math.min(1, 1280 / Math.max(rw, rh)), W = Math.max(16, Math.round(rw * s)), H = Math.max(16, Math.round(rh * s)), cc = document.createElement("canvas"); cc.width = W; cc.height = H; const cx = cc.getContext("2d", { willReadFrequently: true }); cx.drawImage(photo, rx, ry, rw, rh, 0, 0, W, H);
   boxes = null; bwImg = null; draw(); $("text").textContent = ""; await new Promise(r => setTimeout(r, 30));
@@ -182,7 +194,7 @@ async function recognise() {
   $("shot").disabled = false; $("go").disabled = false;
 }
 async function fromFile(f) { if (!f) return; const bmp = await createImageBitmap(f); showPhoto(bmp, bmp.width, bmp.height); }
-$("shot").onclick = () => $("file").click();
+$("shot").onclick = () => { ensureModel().catch(() => {}); $("file").click(); };      // start loading while the picture is being chosen
 $("go").onclick = recognise; $("bw").onchange = draw; $("file").onchange = e => { fromFile(e.target.files[0]); e.target.value = ""; };
 if (location.hash.startsWith("#autotest=")) { const [u, rect] = location.hash.slice(10).split(";rect="); const t = setInterval(async () => { if (!$("shot").disabled) { clearInterval(t); const img = new Image(); img.src = u; await img.decode(); showPhoto(img, img.naturalWidth, img.naturalHeight); if (rect) { const [x, y, w, h] = rect.split(";")[0].split(",").map(Number); sel = { x: x * photo.width, y: y * photo.height, w: w * photo.width, h: h * photo.height }; } if (location.hash.includes("bw=1")) $("bw").checked = true; { const pm = location.hash.match(/pad=(\d+)/); if (pm) $("pad").value = pm[1]; } { const cm = location.hash.match(/csize=(\d+)/); if (cm) $("csize").value = cm[1]; } if (location.hash.includes("none=1")) document.querySelector("input[value=none]").checked = true; if (location.hash.includes("thin=1")) document.querySelector("input[value=skel]").checked = true; if (location.hash.includes("flow=1")) document.querySelector("input[value=flow]").checked = true; await recognise(); document.title = "DONE"; } }, 300); }
 
@@ -208,17 +220,19 @@ const SEQSUF = new URLSearchParams(location.search).get("online") === "__never__
 let hwTok = 0, seqNet = null, seqP = null;      // online (stroke sequence) recognizer: WebGPU, downloaded only when the box is ticked
 function getSeq() {
   if (seqNet) return Promise.resolve(seqNet);
-  if (!seqP) seqP = (async () => { if (!navigator.gpu) throw new Error("浏览器不支持 WebGPU"); status("加载 online 模型…"); const [m, b] = await Promise.all([fetch(`checkpoint/xiaozhuan_seq${SEQSUF}.json`).then(r => { if (!r.ok) throw new Error("online 模型文件 HTTP " + r.status); return r.json(); }), fetch(`checkpoint/xiaozhuan_seq${SEQSUF}.bin`).then(r => { if (!r.ok) throw new Error("online 模型文件 HTTP " + r.status); return r.arrayBuffer(); })]);
+  if (!seqP) seqP = (async () => { if (!navigator.gpu) throw new Error("浏览器不支持 WebGPU"); await ensureMan(); status("加载 online 模型…"); const [m, b] = await Promise.all([fetch(`checkpoint/xiaozhuan_seq${SEQSUF}.json`).then(r => { if (!r.ok) throw new Error("online 模型文件 HTTP " + r.status); return r.json(); }), fetch(`checkpoint/xiaozhuan_seq${SEQSUF}.bin`).then(r => { if (!r.ok) throw new Error("online 模型文件 HTTP " + r.status); return r.arrayBuffer(); })]);
     seqNet = await SeqGPU.create(m, b); seqNet.idx = new Map(man.classes.map((c, i) => [c, i])); status("online 模型已加载"); return seqNet; })().catch(e => { seqP = null; throw e; });
   return seqP;
 }
 $("hwon").onchange = async () => { if ($("hwon").checked) { try { await getSeq(); } catch (e) { $("hwon").checked = false; status("错误 [online 加载]: " + fmtErr(e)); return; } } if (hwStrokes.length) hwRecognise(hwStrokes, +$("hwpen").value); else $("hwout").textContent = ""; };
 async function hwRecognise(strokes, pen) {
   const tok = ++hwTok; if (!strokes.length) { $("hwout").textContent = "先写一个字"; return null; }
+  await ensureGlyphs(); if (tok !== hwTok) return null;
   if ($("hwon").checked && seqNet) {      // online mode: the stroke sequence itself goes into the network (no image); candidate cards still use the page's glyph table when the class is in it
     const top = await seqNet.run(strokes, 5); if (tok !== hwTok) return null; const o = $("hwout"); o.textContent = ""; const items = top.map(t => { const ch = seqNet.classes[t.index]; return { char: ch, index: seqNet.idx.has(ch) ? seqNet.idx.get(ch) : -1, p: t.p }; });
     o.append(cards(items, glyphs ? 48 : 0)); return items.map(t => t.char);
   }
+  await ensureModel(); if (tok !== hwTok) return null;
   const img = hwInput(strokes, pen), m = await call(workers[0], { type: "cls64", img, k: 5 }), r = m.res; if (tok !== hwTok) return null;      // a newer stroke has already started a newer recognition
   const cv = document.createElement("canvas"); cv.width = cv.height = 64; cv.style.cssText = "width:128px;height:128px;border:2px solid #2563eb;flex:none;image-rendering:pixelated"; const cc = cv.getContext("2d"), im = cc.createImageData(64, 64);
   for (let j = 0; j < 4096; j++) { const g = Math.round(255 * (1 - img[j])); im.data[4 * j] = im.data[4 * j + 1] = im.data[4 * j + 2] = g; im.data[4 * j + 3] = 255; } cc.putImageData(im, 0, 0);
@@ -242,7 +256,7 @@ $("show3").addEventListener("change", () => { if ($("show3").checked) warmFlow()
 let aliasMap = null;
 async function loadAliases() { if (aliasMap) return aliasMap; aliasMap = {}; if (man.aliases) { try { const r = await fetch(man.aliases); if (r.ok) aliasMap = await r.json(); } catch (e) {} } return aliasMap; }
 async function searchSeal() {
-  const out = $("srchout"); out.textContent = ""; const chars = [...new Set([...$("srch").value].filter(c => c.trim()))]; if (!chars.length) return; if (!glyphs) { out.textContent = "字形还在下载…"; return; }
+  const out = $("srchout"); out.textContent = ""; const chars = [...new Set([...$("srch").value].filter(c => c.trim()))]; if (!chars.length) return; out.textContent = "加载字形…"; await ensureMan(); await ensureGlyphs(); out.textContent = ""; if (!glyphs) { out.textContent = "字形加载失败"; return; }
   const al = await loadAliases();
   for (const ch of chars) {
     const ex = man.classes.indexOf(ch), idxs = (ex >= 0 ? [ex] : []).concat((al[ch] || []).filter(i => i !== ex));      // exact class first, then merged labels / simplified <-> traditional variants
