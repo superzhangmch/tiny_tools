@@ -1,0 +1,254 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>小篆 OCR</title><link rel="icon" href="data:,">
+<style>
+body{font-family:-apple-system,"PingFang SC",sans-serif;margin:0;padding:12px;max-width:760px;margin:auto;background:#fafafa;color:#111;touch-action:manipulation}
+video,canvas{width:100%;border-radius:8px;background:#000;display:block}
+canvas{touch-action:none}
+#c,#v{width:auto;height:auto;max-width:100%;max-height:66vh;margin:0 auto}   /* an uploaded / captured picture is never taller than 2/3 of the screen (aspect ratio kept) */
+.row{display:flex;gap:8px}.row button{flex:1;font-size:20px;padding:16px;margin:10px 0;border:0;border-radius:10px;color:#fff}
+#shot{background:#2563eb}#go{background:#16a34a}.row button:disabled{background:#94a3b8}
+#status{color:#475569;font-size:14px;min-height:20px}
+#text{font-size:20px;font-variant-numeric:tabular-nums;line-height:1.6;white-space:pre-wrap;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:10px;margin-top:10px;min-height:30px;user-select:text}
+.link{font-size:13px;color:#2563eb;text-decoration:underline}
+#edgeadj .ebar{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+#edgeadj .eg{display:flex;align-items:center;justify-content:center;gap:2px;white-space:nowrap}
+#edgeadj button{font-size:16px;line-height:1;padding:5px 7px;min-width:30px;margin:0;border:1px solid #94a3b8;border-radius:5px;background:#fff}
+</style></head><body>
+<video id="v" autoplay playsinline muted style="display:none"></video>
+<canvas id="c" style="display:none"></canvas>
+<div id="selhint" style="font-size:13px;color:#b45309;margin:4px 0"></div>
+<div id="edgeadj" style="display:none;margin:6px 0;font-size:12px">
+ <div class="ebar">
+  <div class="eg"><span>左</span><button data-e="l" data-d="-1">←</button><button data-e="l" data-d="1">→</button></div>
+  <div class="eg"><span>右</span><button data-e="r" data-d="-1">←</button><button data-e="r" data-d="1">→</button></div>
+  <div class="eg"><span>上</span><button data-e="t" data-d="-1">↑</button><button data-e="t" data-d="1">↓</button></div>
+  <div class="eg"><span>下</span><button data-e="b" data-d="-1">↑</button><button data-e="b" data-d="1">↓</button></div>
+ </div>
+ <div style="margin-top:4px">框微调步长 <select id="estep"><option>3</option><option selected>8</option><option>20</option><option>50</option></select> px</div>
+</div>
+<div class="row"><button id="shot" disabled>加载模型…</button><button id="go" disabled>识别选中区域</button></div>
+<div style="font-size:14px;margin:4px 0"><label><input id="bw" type="checkbox" checked> 显示模型看到的黑白图</label></div>
+<div style="font-size:13px;margin:4px 0"><label>字大小 px (留空自动): <input id="csize" type="number" inputmode="numeric" style="width:70px"></label></div><div style="font-size:13px;margin:4px 0"><label>边距 % (字框向外扩, 默认0): <input id="pad" type="number" inputmode="numeric" value="0" style="width:60px"></label></div><div style="font-size:13px;margin:4px 0"><label>排版: <select id="layout"><option value="auto">自动</option><option value="v">竖排 (右到左)</option><option value="h">横排</option></select></label> &nbsp; <label>黑白极性: <select id="inv"><option value="auto">自动</option><option value="1">反色 (黑底白字)</option><option value="0">不反色 (白底黑字)</option></select></label></div><div style="font-size:13px;margin:4px 0">细线化: <label><input type="radio" name="thinmode" value="none"> 无</label> &nbsp;<label><input type="radio" name="thinmode" value="skel" checked> 骨架 (原图分辨率)</label> &nbsp;<label id="flowlab"><input type="radio" name="thinmode" value="flow"> flow</label> <select id="fsteps"><option>1</option><option selected>2</option><option>4</option><option>8</option></select> 步 <span id="flowinfo" style="color:#b45309"></span></div>
+<div style="font-size:14px;margin:4px 0"><label><input id="sizef" type="checkbox" checked> 去掉大小离群的框 (长或宽偏离中位数 0.8–1.2 倍以外)</label></div>
+<div style="font-size:14px;margin:4px 0"><label><input id="show3" type="checkbox"> 另外显示骨架 / flow 两种细线图 (原图一直显示; 蓝圈 = 每个字的 top1)</label></div>
+<div style="font-size:14px;margin:4px 0"><label><input id="p50" type="checkbox" checked> 候选只显示概率超50%的 (没有就显示 top5)</label></div><div id="status"></div><div id="text"></div>
+<details id="hwbox" style="margin-top:12px"><summary style="font-size:16px;cursor:pointer">手写一个字 / 查篆体写法</summary>
+<div id="srchrow" style="display:none;margin:8px 0"><input id="srch" type="text" placeholder="输入汉字，查小篆写法" autocomplete="off" style="font-size:16px;padding:6px;width:210px"> <button id="srchgo" style="font-size:16px;padding:6px 12px">查</button><div id="srchout" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:8px"></div></div>
+<div style="margin-top:8px"><canvas id="hw" width="320" height="320" style="width:100%;max-width:320px;height:auto;aspect-ratio:1;background:#fff;border:2px solid #94a3b8;border-radius:0;touch-action:none;display:block"></canvas>
+<div class="row" style="max-width:320px"><button id="hwundo" style="background:#b45309;font-size:16px;padding:10px">撤销一笔</button><button id="hwclear" style="background:#64748b;font-size:16px;padding:10px">清除</button></div>
+<div style="font-size:13px;margin:4px 0"><label>笔粗: <input id="hwpen" type="range" min="4" max="18" value="10" style="vertical-align:middle"> <span id="hwpenv">10</span></label></div>
+<div id="onrow" style="display:none;font-size:13px;margin:4px 0;max-width:340px"><label><input id="hwon" type="checkbox"> 用 online 模式识别 (按笔画序列; 勾选时才下载约 6 MB 的模型, 需要 WebGPU)</label></div>
+<div id="hwout" style="display:flex;align-items:flex-start;gap:12px;font-size:20px;min-height:70px;flex-wrap:wrap"></div></div></details>
+<input id="file" type="file" accept="image/*" style="display:none">      <!-- no capture attribute: the phone offers camera / photo library / files -->
+<script src="ocr.js"></script>
+<script src="cls_gpu.js"></script>
+<script src="det_gpu.js"></script>
+<script src="seq_gpu.js"></script>
+<script>
+(function () {   // tidy the page: the detailed controls fold into one "高级选项" box; flow / extra thin pictures are not part of this build
+  const $ = id => document.getElementById(id), det = document.createElement("details"); det.id = "adv"; det.style.cssText = "margin:6px 0;font-size:14px"; det.innerHTML = "<summary style='cursor:pointer;color:#475569;padding:4px 0'>高级选项（排版、字大小、边距、去离群…）</summary>";
+  const st = $("status"); st.parentNode.insertBefore(det, st);      // attach first, so getElementById still finds the controls after they are moved into it
+  const seen = new Set(); for (const id of ["bw", "csize", "pad", "layout", "inv", "sizef", "p50"]) { const d = $(id).closest("div"); if (d && !seen.has(d)) { seen.add(d); det.append(d); } }
+  for (const id of ["show3", "fsteps"]) { const d = $(id).closest("div"); if (d) d.style.display = "none"; }
+  document.querySelector("input[name=thinmode]").closest("div").style.display = "none";
+})();
+</script>
+<script>
+const $ = id => document.getElementById(id), status = m => $("status").textContent = m, N = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+let man = null, workers = [], live = false, jobId = 0, pending = {}, glyphs = null, flowNet = null;
+const thinMode = () => document.querySelector('input[name=thinmode]:checked').value;
+let clsNet = undefined;   // ClsGPU (WebGPU recognizer) or null when unavailable -> workers
+let binP = null, manText = "";   // the weights file is downloaded ONCE (here, with progress); workers and the GPU nets all get that same buffer
+const getBin = () => binP || (binP = (async () => { const r = await fetch(`checkpoint/${new URLSearchParams(location.search).get("model") || "seal_ocr_small"}.bin`), total = +r.headers.get("content-length") || 0, rd = r.body.getReader(), parts = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; status(`加载模型 ${(got / 1048576).toFixed(1)}${total ? " / " + (total / 1048576).toFixed(1) : ""} MB …`); }
+  const out = new Uint8Array(got); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out.buffer; })());
+async function getCls() { if (clsNet !== undefined) return clsNet; clsNet = null; try { if (!navigator.gpu || window.__noClsGpu) return null; clsNet = await ClsGPU.create(man, await getBin()); } catch (e) { clsNet = null; } return clsNet; }
+let detNet = undefined;   // DetGPU (WebGPU detector, v1 and v2) or null when unavailable -> worker strips
+async function getDet() { if (detNet !== undefined) return detNet; detNet = null; try { if (!navigator.gpu || window.__noDetGpu) return null; detNet = await DetGPU.create(man, await getBin()); } catch (e) { detNet = null; } return detNet; }
+async function getFlow() { if (flowNet) return flowNet; if (!man.flow) throw new Error("这个页面没有 flow 模型"); if (!navigator.gpu) throw new Error("浏览器不支持 WebGPU"); status("加载 flow 模型…"); flowNet = await FlowGPU.create(man.flow.man, man.flow.bin); return flowNet; }
+(async () => {
+  const MODEL = new URLSearchParams(location.search).get("model") || "seal_ocr_small"; document.title = MODEL.startsWith("seal") ? "篆体 OCR" : "OCR"; $("layout").value = MODEL.startsWith("seal") ? "v" : "h"; $("sizef").checked = MODEL.startsWith("seal"); /* the 0.8-1.2 size filter suits calligraphy / printed text; handwriting varies too much (it dropped 31 of 87 characters on a handwritten page) */ const mres = await fetch(`checkpoint/${MODEL}.json`); if (!mres.ok) throw new Error(`模型 json 下载失败: HTTP ${mres.status}`); manText = await mres.text(); try { man = JSON.parse(manText); } catch (e) { throw new Error("模型 json 不是 JSON, 开头: " + JSON.stringify(manText.slice(0, 60))); } if (!man.flow || !navigator.gpu) { document.querySelector("input[value=flow]").disabled = true; $("fsteps").disabled = true; $("flowinfo").textContent = !navigator.gpu ? "(需要 WebGPU)" : "(本页无此模型)"; } if (man.glyphs) fetch(man.glyphs).then(r => r.arrayBuffer()).then(b => { glyphs = b; if (last) showResult(); }); if (man.glyphs) $("srchrow").style.display = "block"; $("onrow").style.display = "block";      // not needed to start   // classes + layer table (weights stay in the workers)
+  for (let i = 0; i < N; i++) { const w = new Worker("ocr_worker.js"); w.readyP = new Promise(r => { w._ready = r; }); w.onmessage = e => { const m = e.data; if (m.type === "ready") w._ready(); else if (m.type === "error") status("错误: " + m.msg); else { pending[m.id](m); } }; workers.push(w); }
+  const buf = await getBin(); workers.forEach(w => w.postMessage({ type: "init", manText, buf }));      // each worker gets a copy of the one downloaded buffer; they initialise in the background, the page does not wait for them
+  $("shot").disabled = false; $("shot").textContent = "拍照 / 选图"; status(`模型已加载 (${N} 个线程)。点“拍照 / 选图”。`);
+})();
+async function call(w, msg) { await w.readyP; return new Promise(res => { const id = ++jobId; pending[id] = m => { delete pending[id]; res(m); }; w.postMessage({ ...msg, id }); }); }
+
+// ---- seal-script reference glyph of a class (stroke polylines from checkpoint/seal_glyphs.bin) + candidate cards ----
+function glyphCanvas(index, size) {
+  const cv = document.createElement("canvas"); cv.width = cv.height = size; const c = cv.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, size, size); if (!glyphs) return null;
+  const n = new DataView(glyphs).getUint32(0, true), offs = new Uint32Array(glyphs, 4, n + 1), base = 4 + 4 * (n + 1), dv = new DataView(glyphs, base + offs[index]), u8 = new Uint8Array(glyphs, base + offs[index]); let p = 0; const ns = u8[p++];
+  c.strokeStyle = "#111"; c.lineCap = c.lineJoin = "round"; c.lineWidth = Math.max(1.2, size * 0.055); const k = size * 0.9 / 255, o = size * 0.05;
+  for (let s = 0; s < ns; s++) { const np = dv.getUint16(p, true); p += 2; c.beginPath(); for (let i = 0; i < np; i++) { const x = o + u8[p] * k, y = o + u8[p + 1] * k; p += 2; i ? c.lineTo(x, y) : c.moveTo(x, y); } if (np === 1) c.lineTo(o + u8[p - 2] * k + 0.1, o + u8[p - 1] * k); c.stroke(); }
+  return cv;
+}
+function cards(top, size) {   // one small card per candidate: seal glyph, character, probability
+  const box = document.createElement("div"); box.style.cssText = `display:flex;flex-wrap:${size > 44 ? "wrap" : "nowrap"};gap:${size <= 40 ? 3 : 6}px`;
+  top.forEach((t, ti) => { const d = document.createElement("div"); d.style.cssText = `text-align:center;font-size:${size <= 36 ? 10 : size <= 40 ? 11 : 15}px;line-height:1.2;min-width:${size}px${ti === 0 ? ";box-shadow:0 0 0 2px #2563eb;border-radius:8px;padding:1px" : ""}`; const g = glyphs && t.index >= 0 && glyphCanvas(t.index, size); if (g) { g.style.cssText = `width:${size}px;height:${size}px;border:1px solid #cbd5e1;display:block`; d.append(g); }
+    const l = document.createElement("div"); l.textContent = `${t.char} ${(100 * t.p).toFixed(0)}%`; d.append(l); box.append(d); }); return box;
+}
+// ---- photo + region selection ----
+const photo = document.createElement("canvas"); let sel = null, boxes = null, drag = null, bwImg = null, last = null;   // sel: {x,y,w,h} photo px; boxes: last result; bwImg: the binarised region the detector saw
+function selHint() {   // how many characters fit in the selection: after the fixed shrink (long side <= max_side) the characters must be between lo and hi px
+  const el = $("selhint"), on = man && (man.size_range || new URLSearchParams(location.search).has("hint")); if (!on || !photo.width) { el.textContent = ""; return; }
+  const [lo, hi] = man.size_range || [24, 140], cap = man.max_side || 640, r = sel && sel.w > 2 ? sel : { w: photo.width, h: photo.height }, s = Math.min(1, cap / Math.max(r.w, r.h)), w = r.w * s, h = r.h * s,      // only ever shrunk (long side > cap), never enlarged
+    rg = d => `${Math.max(1, Math.ceil(d / (hi * 1.1)))}–${Math.max(1, Math.floor(d / (lo * 1.1)))}`, lay = $("layout").value;
+  const txt = lay === "v" ? `${rg(w)} 列, 每列 ${rg(h)} 个字` : lay === "h" ? `${rg(h)} 行, 每行 ${rg(w)} 个字` : `横向 ${rg(w)} 个字, 纵向 ${rg(h)} 个字`;
+  el.textContent = `这个框适合放: ${txt}`;
+}
+function draw() {
+  const c = $("c"), cx = c.getContext("2d"); cx.drawImage(photo, 0, 0); selHint();
+  if ($("bw").checked && bwImg) cx.drawImage(bwImg.canvas, bwImg.x, bwImg.y, bwImg.w, bwImg.h);
+  if (!sel || sel.w <= 2 || sel.h <= 2) { cx.strokeStyle = "#2563eb"; cx.lineWidth = Math.max(3, c.width / 300); cx.setLineDash([12, 8]); cx.strokeRect(cx.lineWidth / 2, cx.lineWidth / 2, c.width - cx.lineWidth, c.height - cx.lineWidth); cx.setLineDash([]); }      // no selection = the whole picture
+  if (sel && sel.w > 2 && sel.h > 2) { cx.fillStyle = "rgba(0,0,0,.45)"; cx.fillRect(0, 0, c.width, sel.y); cx.fillRect(0, sel.y + sel.h, c.width, c.height - sel.y - sel.h); cx.fillRect(0, sel.y, sel.x, sel.h); cx.fillRect(sel.x + sel.w, sel.y, c.width - sel.x - sel.w, sel.h); cx.strokeStyle = "#2563eb"; cx.lineWidth = Math.max(3, c.width / 300); cx.setLineDash([12, 8]); cx.strokeRect(sel.x, sel.y, sel.w, sel.h); cx.setLineDash([]); }
+  if (boxes) { cx.lineWidth = Math.max(2, c.width / 500); cx.textBaseline = "bottom"; for (const b of boxes) { cx.strokeStyle = b.col; cx.beginPath(); b.quad.forEach((q, i) => i ? cx.lineTo(q[0], q[1]) : cx.moveTo(q[0], q[1])); cx.closePath(); cx.stroke(); cx.font = `bold ${b.fs}px sans-serif`; cx.fillStyle = "rgba(255,255,255,.8)"; cx.fillRect(b.quad[0][0], b.quad[0][1] - b.fs, cx.measureText(b.label).width + 2, b.fs); cx.fillStyle = b.col; cx.fillText(b.label, b.quad[0][0] + 1, b.quad[0][1]); } }
+}
+function showPhoto(source, sw, sh) {
+  const s = Math.min(1, 1920 / Math.max(sw, sh)); photo.width = Math.round(sw * s); photo.height = Math.round(sh * s); photo.getContext("2d").drawImage(source, 0, 0, photo.width, photo.height);
+  const c = $("c"); c.width = photo.width; c.height = photo.height; $("v").style.display = "none"; c.style.display = "block"; sel = null; boxes = null; bwImg = null; $("text").textContent = ""; $("go").disabled = false; $("edgeadj").style.display = "block"; draw(); status("在照片上拖出文字区域 (不拖则识别整张), 再点“识别选中区域”。");
+}
+const pos = e => { const c = $("c"), r = c.getBoundingClientRect(); return [Math.min(c.width, Math.max(0, (e.clientX - r.left) * c.width / r.width)), Math.min(c.height, Math.max(0, (e.clientY - r.top) * c.height / r.height))]; };
+$("c").addEventListener("pointerdown", e => { if (!photo.width) return; $("c").setPointerCapture(e.pointerId); drag = pos(e); sel = { x: drag[0], y: drag[1], w: 0, h: 0 }; boxes = null; bwImg = null; draw(); });
+$("c").addEventListener("pointermove", e => { if (!drag) return; const p = pos(e); sel = { x: Math.min(drag[0], p[0]), y: Math.min(drag[1], p[1]), w: Math.abs(p[0] - drag[0]), h: Math.abs(p[1] - drag[1]) }; draw(); });
+$("c").addEventListener("pointerup", () => { drag = null; if (sel && (sel.w < 20 || sel.h < 20)) { sel = null; draw(); } });
+async function ensureImages() {   // original crop / high-resolution skeleton / flow thin line for every detection (whichever the recognition mode, so they can be compared)
+  if (!last || !man.topk) return; const L = last; L.imgs = L.imgs || {}; const dets = L.dets, pre = L.pre;
+  if (!L.imgs.raw) L.imgs.raw = dets.map(d => OCRJS.crop64(pre.small, pre.w, pre.h, d.quad));
+  if (!L.imgs.skel) { const per = Math.ceil(dets.length / workers.length) || 1; L.imgs.skel = (await Promise.all(workers.map((_, i) => dets.slice(i * per, (i + 1) * per)).map((g, i) => g.length ? call(workers[i], { type: "thinimgs", bin: pre.bin, W: pre.W, H: pre.H, quads: g.map(d => L.toBin(pre, d.quad)) }).then(m => m.res) : []))).flat(); }
+  if (!L.imgs.flow) { if (L.mode === "flow" && L.flowImgs) L.imgs.flow = L.flowImgs; else if (man.flow && navigator.gpu) { try { const fg = await getFlow(), st = +$("fsteps").value; L.imgs.flow = await Promise.all(dets.map(d => fg.run(OCRJS.crop64(pre.bin, pre.W, pre.H, L.toBin(pre, d.quad), 128), st))); } catch (e) { L.imgs.flow = null; } } }
+}
+function showResult() {   // draw boxes + candidate list from the last recognition; the 50 % checkbox only filters what is shown
+  if (!last) return; const { r, pre, rx, ry, k, mode, flowImgs, toBin, t0, gpu, detGpu, dropped } = last, idxOf = new Map(r.items.map((it, i) => [it, i])), only = $("p50").checked, shown = r.lines.flat(), idx = new Map(); shown.forEach((it, i) => idx.set(it, i));
+  boxes = shown.map(it => ({ char: it.char, col: it.p > 0.6 ? "#16a34a" : it.p > 0.3 ? "#f59e0b" : "#ef4444", label: man.topk ? `${idx.get(it) + 1}:${it.char}` : it.char, fs: Math.max(14, it.size * k * 0.42), quad: it.quad.map(q => [rx + q[0] * k, ry + q[1] * k]) })); draw();
+  if (man.topk) {   // one row per position: the picture(s) given to / made for the classifier + its top-5 candidates
+    const box = $("text"); box.textContent = ""; if (!shown.length) box.textContent = "(没有符合的文字)";
+    const usedKey = mode === "skel" ? "skel" : mode === "flow" ? "flow" : "raw", narrow = window.innerWidth < 480, show3 = $("show3").checked, imgs = last.imgs || {}, nimg = show3 ? 3 : (usedKey !== "raw" ? 2 : 1), tsz = narrow ? (nimg === 3 ? 34 : nimg === 2 ? 40 : 46) : (nimg === 3 ? 46 : nimg === 2 ? 52 : 56), csz = glyphs ? (show3 ? (narrow ? 34 : 44) : (narrow ? 38 : 44)) : 0;
+    const thumb = (v, used, cap) => { const wrap = document.createElement("div"); wrap.style.cssText = "flex:none;text-align:center;font-size:9px;line-height:1;color:#64748b"; const cv = document.createElement("canvas"); cv.width = cv.height = 64; cv.style.cssText = `width:${tsz}px;height:${tsz}px;border:1px solid #cbd5e1;background:#fff;display:block`; const c2 = cv.getContext("2d");
+      if (v) { const im = c2.createImageData(64, 64); for (let j = 0; j < 4096; j++) { const g = Math.round(255 * (1 - v[j])); im.data[4 * j] = im.data[4 * j + 1] = im.data[4 * j + 2] = g; im.data[4 * j + 3] = 255; } c2.putImageData(im, 0, 0); } else { c2.fillStyle = "#e2e8f0"; c2.fillRect(0, 0, 64, 64); }
+      wrap.append(cv); if (cap) { const t = document.createElement("div"); t.textContent = cap; wrap.append(t); } return wrap; };
+    shown.forEach((it, i) => { const ix = idxOf.get(it), row = document.createElement("div"); row.style.cssText = `display:flex;align-items:center;gap:${narrow ? 4 : 10}px;margin:3px 0`; const no = document.createElement("span"); no.textContent = i + 1; no.style.cssText = `width:${narrow ? 16 : 22}px;color:#64748b;font-size:13px;flex:none`; row.append(no);
+      const rawImg = (imgs.raw && imgs.raw[ix]) || OCRJS.crop64(pre.small, pre.w, pre.h, it.quad);      // the original crop is always there
+      row.append(thumb(rawImg, usedKey === "raw", nimg > 1 ? "原" : null));
+      if (show3) row.append(thumb(imgs.skel && imgs.skel[ix], usedKey === "skel", "骨"), thumb(imgs.flow && imgs.flow[ix], usedKey === "flow", "flow"));
+      else if (usedKey === "skel") row.append(thumb(imgs.skel && imgs.skel[ix], true, "骨"));      // the transformed input of the chosen thin type
+      else if (usedKey === "flow") row.append(thumb(imgs.flow && imgs.flow[ix], true, "flow"));
+      const sep = document.createElement("div"); sep.style.cssText = "width:2px;align-self:stretch;background:#94a3b8;flex:none;margin:0 1px"; row.append(sep);      // vertical divider: input picture(s) | results
+      row.append(cards(only && it.top.some(t => t.p > 0.5) ? it.top.filter(t => t.p > 0.5) : it.top, csz)); box.append(row); });
+  } else $("text").textContent = r.text.join("\n") || "(没有符合的文字)";
+  status(`${pre.inverted ? "已反色 (亮字暗底), " : ""}${r.items.length} 个字${dropped ? ` (丢弃 ${dropped} 个大小离群的框)` : ""}, ${r.text.length} 行, ${((performance.now() - t0) / 1000).toFixed(1)} 秒 (绿 >60%, 橙 >30%, 红 低置信)。可重新拖选再识别。` + (gpu || detGpu ? " GPU" : ""));
+}
+let stage = "";   // which step is running, shown in error messages
+const fmtErr = e => `${e}${e && e.stack ? " | " + String(e.stack).split("\n").slice(0, 2).join(" / ").slice(0, 200) : ""}`;
+window.addEventListener("unhandledrejection", e => status("错误(未捕获): " + fmtErr(e.reason)));
+window.addEventListener("error", e => status("错误(脚本): " + (e.message || e.error)));
+async function recognise() {
+  $("shot").disabled = $("go").disabled = true; const t0 = performance.now(), r0 = sel ? sel : { x: 0, y: 0, w: photo.width, h: photo.height }, rx = Math.round(r0.x), ry = Math.round(r0.y), rw = Math.round(r0.w), rh = Math.round(r0.h);
+  const s = Math.min(1, 1280 / Math.max(rw, rh)), W = Math.max(16, Math.round(rw * s)), H = Math.max(16, Math.round(rh * s)), cc = document.createElement("canvas"); cc.width = W; cc.height = H; const cx = cc.getContext("2d", { willReadFrequently: true }); cx.drawImage(photo, rx, ry, rw, rh, 0, 0, W, H);
+  boxes = null; bwImg = null; draw(); $("text").textContent = ""; await new Promise(r => setTimeout(r, 30));
+  try {
+    stage = "预处理"; status("预处理…"); const rgba = cx.getImageData(0, 0, W, H).data, baseOpt = { charSize: (+$("csize").value || 0) * W / rw, invert: $("inv").value === "auto" ? "auto" : $("inv").value === "1", layout: $("layout").value }; let pre = OCRJS.preprocess(man, rgba, W, H, { ...baseOpt, wantComp: !!man.topk && !man.det_v2 }); await new Promise(r => setTimeout(r, 0));
+    let usedDet = false; const decodeAny = o => man.det_v2 ? OCRJS.decode2(o, 0.3, 2000) : OCRJS.decode(o, 0.3, 2000);
+    const detAt = async p => {
+      const g = await getDet(); if (g) { try { const o = await g.detect(p.x, p.ph, p.pw); usedDet = true; return decodeAny(o); } catch (e) { console.warn("DetGPU failed, CPU fallback:", e); detNet = null; } }
+      usedDet = false; if (man.det_v2) { const part = (await call(workers[0], { type: "det", x: p.x, pw: p.pw, ph: p.ph, a: 0, b: p.ph })).part; return decodeAny(OCRJS.assemble([part], [{ a: 0, b: p.ph }], p.pw, p.ph, 12)); }   // v2 on the CPU: one worker, the whole picture (strips would need a 192-row halo each, no gain)
+      const plan = OCRJS.stripPlan(p.ph, workers.length), parts = await Promise.all(plan.map((q, i) => call(workers[i % workers.length], { type: "det", x: p.x, pw: p.pw, ph: p.ph, a: q.a, b: q.b }).then(m => m.part))); return OCRJS.decode(OCRJS.assemble(parts, plan, p.pw, p.ph), 0.3, 2000);
+    };
+    const toBin = (p, q) => q.map(([x, y]) => [(x + 0.5) * p.W / p.w - 0.5, (y + 0.5) * p.H / p.h - 0.5]);   // detector (reduced) coordinates -> full-resolution picture
+    const clsOn = async (p, ds, thin) => { const per = Math.ceil(ds.length / workers.length) || 1, gs = workers.map((_, i) => ds.slice(i * per, (i + 1) * per)); return (await Promise.all(gs.map((g, i) => g.length ? (thin ? call(workers[i], { type: "clsthin", bin: p.bin, W: p.W, H: p.H, quads: g.map(d => toBin(p, d.quad)), k: man.topk || 1 }) : call(workers[i], { type: "cls", small: p.small, w: p.w, h: p.h, quads: g.map(d => d.quad), k: man.topk || 1 })).then(m => m.res) : []))).flat(); };
+    const mode = thinMode(), useThin = mode === "skel"; let usedGpu = false;
+    const clsFast = async imgs => { const g = await getCls(); if (!g) return null; try { const out = await g.classify(imgs, man.topk || 1); usedGpu = true; return out; } catch (e) { clsNet = null; return null; } };
+    let dets = null;
+    if (man.topk && !baseOpt.charSize && pre.compSize) {   // seal script, interim: ONE pass at the scale given by the character size of the connected ink components (no search over scales)
+      const r = Math.min(1, Math.max(0.06, (man.target || 47) / pre.compSize)); if (Math.abs(r - pre.r) > 1e-3) pre = OCRJS.preprocess(man, rgba, W, H, { ...baseOpt, scale: r });
+    }
+    stage = "检测"; status(`检测文字 (${pre.w}x${pre.h})…`); if (!dets) dets = await detAt(pre);
+    let dropped = 0; if ($("sizef").checked && dets.length >= 3) {      // size filter: real characters are about the same size; a box whose WIDTH or HEIGHT is outside 0.8-1.2 x the median width / height is an outlier
+      const ed = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), wd = d => 0.5 * (ed(d.quad[1], d.quad[0]) + ed(d.quad[2], d.quad[3])), hg = d => 0.5 * (ed(d.quad[3], d.quad[0]) + ed(d.quad[2], d.quad[1])), med = a => { const t = a.slice().sort((x, y) => x - y); return t[t.length >> 1]; }, mw = med(dets.map(wd)), mh = med(dets.map(hg)), ok = (v, m) => v >= 0.8 * m && v <= 1.2 * m, kept = dets.filter(d => ok(wd(d), mw) && ok(hg(d), mh)); dropped = dets.length - kept.length; dets = kept; }
+    const padF = 1 + 2 * (+$("pad").value || 0) / 100; for (const d of dets) { const c = d.quad.reduce((a, q) => [a[0] + q[0] / 4, a[1] + q[1] / 4], [0, 0]); d.quad = d.quad.map(q => [c[0] + (q[0] - c[0]) * padF, c[1] + (q[1] - c[1]) * padF]); }
+    stage = "识别"; status(`识别 ${dets.length} 个字…`); let flowImgs = null, skelImgs = null, res;
+    const viaWorkers = async imgs => { const per = Math.ceil(imgs.length / workers.length) || 1; return (await Promise.all(workers.map((_, i) => imgs.slice(i * per, (i + 1) * per)).map((g, i) => g.length ? call(workers[i], { type: "clsimgs", imgs: g, k: man.topk || 1 }).then(m => m.res) : []))).flat(); };
+    if (mode === "flow") {
+      const fg = await getFlow(), st = +$("fsteps").value; stage = "flow 细线化"; status(`flow 细线化 ${dets.length} 个字 (${st} 步)…`); const tf0 = performance.now();
+      flowImgs = await Promise.all(dets.map(d => fg.run(OCRJS.crop64(pre.bin, pre.W, pre.H, toBin(pre, d.quad), 128), st))); window.__flowMs = performance.now() - tf0; stage = "识别"; status(`识别 ${dets.length} 个字…`);
+      res = [(await clsFast(flowImgs)) || (await viaWorkers(flowImgs))];
+    } else if (mode === "skel") {      // skeleton pictures first (workers), kept for display, then one classification batch
+      stage = "骨架"; const per = Math.ceil(dets.length / workers.length) || 1; skelImgs = (await Promise.all(workers.map((_, i) => dets.slice(i * per, (i + 1) * per)).map((g, i) => g.length ? call(workers[i], { type: "thinimgs", bin: pre.bin, W: pre.W, H: pre.H, quads: g.map(d => toBin(pre, d.quad)) }).then(m => m.res) : []))).flat(); stage = "识别";
+      res = [(await clsFast(skelImgs)) || (await viaWorkers(skelImgs))];
+    } else res = [(await clsFast(dets.map(d => OCRJS.crop64(pre.small, pre.w, pre.h, d.quad)))) || await clsOn(pre, dets, false)];
+    const bc = document.createElement("canvas"); bc.width = pre.w; bc.height = pre.h; const bd = bc.getContext("2d").createImageData(pre.w, pre.h); for (let i = 0; i < pre.small.length; i++) { bd.data[4 * i] = bd.data[4 * i + 1] = bd.data[4 * i + 2] = pre.small[i]; bd.data[4 * i + 3] = 255; } bc.getContext("2d").putImageData(bd, 0, 0); bwImg = { canvas: bc, x: rx, y: ry, w: rw, h: rh };
+    const r = OCRJS.finish(man, pre, dets, res.flat()), k = rw / pre.w;   // small-image pixel -> photo pixel
+    last = { r, pre, rx, ry, k, mode, flowImgs, imgs: { ...(skelImgs ? { skel: skelImgs } : {}), ...(flowImgs ? { flow: flowImgs } : {}) }, dets, dropped, toBin, t0, gpu: usedGpu, detGpu: usedDet }; if ($("show3").checked) { stage = "细线图"; status("生成三种图…"); await ensureImages(); } showResult();
+    window.__result = { text: r.text, n: r.items.length, detGpu: usedDet, clsGpu: usedGpu, scale: pre.r, size: [pre.w, pre.h] };
+  } catch (e) { status(`错误 [${stage}]: ` + fmtErr(e)); }
+  $("shot").disabled = false; $("go").disabled = false;
+}
+async function fromFile(f) { if (!f) return; const bmp = await createImageBitmap(f); showPhoto(bmp, bmp.width, bmp.height); }
+$("shot").onclick = () => $("file").click();
+$("go").onclick = recognise; $("bw").onchange = draw; $("file").onchange = e => { fromFile(e.target.files[0]); e.target.value = ""; };
+if (location.hash.startsWith("#autotest=")) { const [u, rect] = location.hash.slice(10).split(";rect="); const t = setInterval(async () => { if (!$("shot").disabled) { clearInterval(t); const img = new Image(); img.src = u; await img.decode(); showPhoto(img, img.naturalWidth, img.naturalHeight); if (rect) { const [x, y, w, h] = rect.split(";")[0].split(",").map(Number); sel = { x: x * photo.width, y: y * photo.height, w: w * photo.width, h: h * photo.height }; } if (location.hash.includes("bw=1")) $("bw").checked = true; { const pm = location.hash.match(/pad=(\d+)/); if (pm) $("pad").value = pm[1]; } { const cm = location.hash.match(/csize=(\d+)/); if (cm) $("csize").value = cm[1]; } if (location.hash.includes("none=1")) document.querySelector("input[value=none]").checked = true; if (location.hash.includes("thin=1")) document.querySelector("input[value=skel]").checked = true; if (location.hash.includes("flow=1")) document.querySelector("input[value=flow]").checked = true; await recognise(); document.title = "DONE"; } }, 300); }
+
+// ---- handwriting: write one character, see the 64x64 image the classifier gets ----
+const hw = $("hw"), hwx = hw.getContext("2d"); let hwStrokes = [], hwCur = null;
+function hwDraw() { hwx.fillStyle = "#fff"; hwx.fillRect(0, 0, 320, 320); hwx.strokeStyle = "#e2e8f0"; hwx.lineWidth = 1; hwx.beginPath(); hwx.moveTo(160, 0); hwx.lineTo(160, 320); hwx.moveTo(0, 160); hwx.lineTo(320, 160); hwx.stroke(); hwx.strokeStyle = "#000"; hwx.lineWidth = 8; hwx.lineCap = hwx.lineJoin = "round"; for (const st of hwStrokes) { hwx.beginPath(); st.forEach((p, i) => i ? hwx.lineTo(p[0], p[1]) : hwx.moveTo(p[0], p[1])); if (st.length === 1) hwx.lineTo(st[0][0] + 0.1, st[0][1]); hwx.stroke(); } }
+const hwPos = e => { const r = hw.getBoundingClientRect(); return [(e.clientX - r.left) * 320 / r.width, (e.clientY - r.top) * 320 / r.height]; };
+hw.addEventListener("pointerdown", e => { try { hw.setPointerCapture(e.pointerId); } catch (err) {} hwCur = [hwPos(e)]; hwStrokes.push(hwCur); hwDraw(); });
+hw.addEventListener("pointermove", e => { if (hwCur) { hwCur.push(hwPos(e)); hwDraw(); } });
+hw.addEventListener("pointerup", () => { if (!hwCur) return; hwCur = null; hwRecognise(hwStrokes, +$("hwpen").value); });      // recognise as soon as the pen / finger is lifted
+hw.addEventListener("pointercancel", () => { hwCur = null; });
+$("hwundo").onclick = () => { if (!hwStrokes.length || hwCur) return; hwStrokes.pop(); hwDraw(); if (hwStrokes.length) hwRecognise(hwStrokes, +$("hwpen").value); else { hwTok++; $("hwout").textContent = ""; } };      // undo the last stroke and recognise what is left
+$("hwclear").onclick = () => { hwTok++; hwStrokes = []; hwDraw(); $("hwout").textContent = ""; };
+$("hwpen").oninput = () => { $("hwpenv").textContent = $("hwpen").value; if (hwStrokes.length) hwRecognise(hwStrokes, +$("hwpen").value); };
+function hwInput(strokes, pen) {   // same recipe as img_model.render: bbox -> [-1,1] (aspect kept), round pen on a 256 canvas, binarise, 4x4 box average -> 64x64 ink=1
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const s of strokes) for (const p of s) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+  const sc = Math.max(x1 - x0, y1 - y0, 1e-9) / 2, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, SS = 256, cv = document.createElement("canvas"); cv.width = cv.height = SS; const c = cv.getContext("2d", { willReadFrequently: true });
+  c.fillStyle = "#000"; c.strokeStyle = "#000"; c.lineWidth = pen; c.lineCap = c.lineJoin = "round";
+  for (const s of strokes) { const q = s.map(p => [((p[0] - cx) / sc * 0.47 + 0.5) * (SS - 1), ((p[1] - cy) / sc * 0.47 + 0.5) * (SS - 1)]); c.beginPath(); if (q.length === 1) c.arc(q[0][0], q[0][1], pen / 2, 0, 2 * Math.PI); else q.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); q.length === 1 ? c.fill() : c.stroke(); }
+  const d = c.getImageData(0, 0, SS, SS).data, out = new Float32Array(4096); for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { let t = 0; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) t += d[((y * 4 + j) * SS + x * 4 + i) * 4 + 3] > 127 ? 1 : 0; out[y * 64 + x] = t / 16; } return out;
+}
+const SEQSUF = new URLSearchParams(location.search).get("online") === "__never__" ? "" : "_small";      // ?online=big: the big online model (6.4 MB); default: the small one (1.3 MB)
+let hwTok = 0, seqNet = null, seqP = null;      // online (stroke sequence) recognizer: WebGPU, downloaded only when the box is ticked
+function getSeq() {
+  if (seqNet) return Promise.resolve(seqNet);
+  if (!seqP) seqP = (async () => { if (!navigator.gpu) throw new Error("浏览器不支持 WebGPU"); status("加载 online 模型…"); const [m, b] = await Promise.all([fetch(`checkpoint/xiaozhuan_seq${SEQSUF}.json`).then(r => { if (!r.ok) throw new Error("online 模型文件 HTTP " + r.status); return r.json(); }), fetch(`checkpoint/xiaozhuan_seq${SEQSUF}.bin`).then(r => { if (!r.ok) throw new Error("online 模型文件 HTTP " + r.status); return r.arrayBuffer(); })]);
+    seqNet = await SeqGPU.create(m, b); seqNet.idx = new Map(man.classes.map((c, i) => [c, i])); status("online 模型已加载"); return seqNet; })().catch(e => { seqP = null; throw e; });
+  return seqP;
+}
+$("hwon").onchange = async () => { if ($("hwon").checked) { try { await getSeq(); } catch (e) { $("hwon").checked = false; status("错误 [online 加载]: " + fmtErr(e)); return; } } if (hwStrokes.length) hwRecognise(hwStrokes, +$("hwpen").value); else $("hwout").textContent = ""; };
+async function hwRecognise(strokes, pen) {
+  const tok = ++hwTok; if (!strokes.length) { $("hwout").textContent = "先写一个字"; return null; }
+  if ($("hwon").checked && seqNet) {      // online mode: the stroke sequence itself goes into the network (no image); candidate cards still use the page's glyph table when the class is in it
+    const top = await seqNet.run(strokes, 5); if (tok !== hwTok) return null; const o = $("hwout"); o.textContent = ""; const items = top.map(t => { const ch = seqNet.classes[t.index]; return { char: ch, index: seqNet.idx.has(ch) ? seqNet.idx.get(ch) : -1, p: t.p }; });
+    o.append(cards(items, glyphs ? 48 : 0)); return items.map(t => t.char);
+  }
+  const img = hwInput(strokes, pen), m = await call(workers[0], { type: "cls64", img, k: 5 }), r = m.res; if (tok !== hwTok) return null;      // a newer stroke has already started a newer recognition
+  const cv = document.createElement("canvas"); cv.width = cv.height = 64; cv.style.cssText = "width:128px;height:128px;border:2px solid #2563eb;flex:none;image-rendering:pixelated"; const cc = cv.getContext("2d"), im = cc.createImageData(64, 64);
+  for (let j = 0; j < 4096; j++) { const g = Math.round(255 * (1 - img[j])); im.data[4 * j] = im.data[4 * j + 1] = im.data[4 * j + 2] = g; im.data[4 * j + 3] = 255; } cc.putImageData(im, 0, 0);
+  const o = $("hwout"); o.textContent = ""; o.append(cv, cards(r.top.map(t => ({ char: man.classes[t.index], index: t.index, p: t.p })), glyphs ? 48 : 0)); return r.top.map(t => man.classes[t.index]);
+}
+window.hwRecognise = hwRecognise; hwDraw();
+
+// ---- fine adjustment of the four edges of the selection ----
+document.querySelectorAll("#edgeadj button").forEach(b => b.onclick = () => {
+  if (!photo.width) return; if (!sel) sel = { x: 0, y: 0, w: photo.width, h: photo.height }; const st = +$("estep").value, d = +b.dataset.d * st, e = b.dataset.e; let x0 = sel.x, y0 = sel.y, x1 = sel.x + sel.w, y1 = sel.y + sel.h;
+  if (e === "l") x0 += d; if (e === "r") x1 += d; if (e === "t") y0 += d; if (e === "b") y1 += d;
+  x0 = Math.max(0, Math.min(x0, x1 - 20)); y0 = Math.max(0, Math.min(y0, y1 - 20)); x1 = Math.min(photo.width, Math.max(x1, x0 + 20)); y1 = Math.min(photo.height, Math.max(y1, y0 + 20)); sel = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; boxes = null; bwImg = null; draw();
+});
+$("p50").onchange = showResult;
+// flow model: start loading as soon as it is chosen (or the extra pictures are switched on), not when recognition is pressed
+const warmFlow = () => { if (!man || !man.flow || !navigator.gpu || flowNet) return; status("加载 flow 模型…"); getFlow().then(() => status("flow 模型已加载")).catch(e => status("错误 [flow 加载]: " + fmtErr(e))); };
+document.querySelectorAll("input[name=thinmode]").forEach(r => r.addEventListener("change", () => { if (thinMode() === "flow") warmFlow(); }));
+$("show3").addEventListener("change", () => { if ($("show3").checked) warmFlow(); }); $("layout").onchange = selHint;
+
+// ---- look up how a character is written in seal script (the same stroke glyphs as the candidate cards) ----
+let aliasMap = null;
+async function loadAliases() { if (aliasMap) return aliasMap; aliasMap = {}; if (man.aliases) { try { const r = await fetch(man.aliases); if (r.ok) aliasMap = await r.json(); } catch (e) {} } return aliasMap; }
+async function searchSeal() {
+  const out = $("srchout"); out.textContent = ""; const chars = [...new Set([...$("srch").value].filter(c => c.trim()))]; if (!chars.length) return; if (!glyphs) { out.textContent = "字形还在下载…"; return; }
+  const al = await loadAliases();
+  for (const ch of chars) {
+    const ex = man.classes.indexOf(ch), idxs = (ex >= 0 ? [ex] : []).concat((al[ch] || []).filter(i => i !== ex));      // exact class first, then merged labels / simplified <-> traditional variants
+    if (!idxs.length) { const d = document.createElement("div"); d.style.cssText = "color:#64748b;font-size:14px;align-self:center"; d.textContent = `没有「${ch}」的小篆字形`; out.append(d); continue; }
+    for (const i of idxs) { const d = document.createElement("div"), g = glyphCanvas(i, 96); d.style.cssText = "text-align:center;font-size:14px;line-height:1.3"; g.style.cssText = "width:96px;height:96px;border:1px solid #cbd5e1;display:block"; d.append(g); const l = document.createElement("div"); l.textContent = man.classes[i] === ch ? ch : `${man.classes[i]}（${ch}）`; d.append(l); out.append(d); }
+  }
+}
+let srchT = 0; $("srchgo").onclick = searchSeal; $("srch").addEventListener("keydown", e => { if (e.key === "Enter") searchSeal(); }); $("srch").addEventListener("input", e => { if (e.isComposing) return; clearTimeout(srchT); srchT = setTimeout(searchSeal, 250); }); $("srch").addEventListener("compositionend", () => { clearTimeout(srchT); srchT = setTimeout(searchSeal, 100); });
+</script></body></html>
