@@ -54,7 +54,7 @@ function draw() {
   const svg = document.getElementById('g'); svg.innerHTML = ''; const W = svg.clientWidth, H = 440, ml = 56, mr = 16, mt = 14, mb = 40, pw = W - ml - mr, ph = H - mt - mb;
   const ser = shown().sort().map(n => { const r = D.runs[n]; let p = st.metric === 'val' ? r.eval : (st.sm > 0 ? ema(r.train, 1 - st.sm) : r.train);
     return {n, c: colorOf(n), p: p.filter(q => q[0] >= st.x0)}; }).filter(s => s.p.length);
-  if (!ser.length) return;
+  if (!ser.length) { legendUI(); return; }
   // axes fixed: range over ALL runs on the page (current metric / smoothing / x start), not just the ticked ones
   const all = Object.values(D.runs).map(r => (st.metric === 'val' ? r.eval : (st.sm > 0 ? ema(r.train, 1 - st.sm) : r.train)).filter(q => q[0] >= st.x0));
   const xs = all.flatMap(p => p.map(q => q[0])), ys = all.flatMap(p => p.map(q => q[1]));
@@ -72,13 +72,16 @@ function draw() {
     tip.innerHTML = `<b>${rows[0].q[0].toFixed(0)} M tokens 附近</b><br>` + rows.map(({s, q}) => `${swatch(s.n)}${q[1].toFixed(4)} ${D.runs[s.n].desc}`).join('<br>');
     tip.style.display = 'block'; tip.style.left = Math.min(e.clientX + 14, innerWidth - 380) + 'px'; tip.style.top = (e.clientY + 12) + 'px'; };
   ov.onmouseleave = () => tip.style.display = 'none';
+  legendUI();
+}
+function legendUI() {            // checkbox boxes under the chart (rebuilt on every change, also when nothing is ticked)
   const rl = document.getElementById('rl'); rl.innerHTML = '';
   D.legend.forEach(([g, ns], bi) => { const box = document.createElement('div'); box.className = 'lg';
     const t = document.createElement('div'); t.className = 't'; t.innerHTML = `<span>${g}</span><a>全选</a><a>清空</a>`; box.appendChild(t);
-    const [all, none] = t.querySelectorAll('a'); all.onclick = () => { st.sel = new Set(ns.map(n => bi + '|' + n)); pre.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.textContent === g)); draw(); };   // 全选 = show only this box none.onclick = () => { ns.forEach(n => st.sel.delete(bi + '|' + n)); draw(); };
+    const [all, none] = t.querySelectorAll('a'); all.onclick = () => { st.sel = new Set(ns.map(n => bi + '|' + n)); pre.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.textContent === g)); draw(); };  /* 全选 = show only this box */ none.onclick = () => { ns.forEach(n => st.sel.delete(bi + '|' + n)); pre.querySelectorAll('button').forEach(x => x.classList.remove('on')); draw(); };
     ns.forEach(n => { const r = D.runs[n], l = document.createElement('label'), key = bi + '|' + n, on = st.sel.has(key);
-      const short = r.desc.replace(/^MLA (c=\d+) · \w+ · /, '$1 · ').replace(/^不用 MLA（标准 MHA）· /, '').replace(/^不用 MLA · /, '');
-      l.innerHTML = `<input type="checkbox" ${on ? 'checked' : ''}>${swatch(n)}${short} <span style="color:#888">${D.moe ? 'loss=' : ''}${r.final.toFixed(4)}</span>`;
+      const short = r.desc;
+      l.innerHTML = `<input type="checkbox" ${on ? 'checked' : ''}>${swatch(n)}${short} <span style="color:#888">loss=${r.final.toFixed(4)}</span>`;
       l.title = r.desc; l.querySelector('input').onchange = () => { on ? st.sel.delete(key) : st.sel.add(key); draw(); }; box.appendChild(l); });
     rl.appendChild(box); });
   document.getElementById('x0v').textContent = st.x0;
