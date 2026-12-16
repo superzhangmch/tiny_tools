@@ -34,7 +34,7 @@ PI：s_j = s；NTK：s_j = s<sup>2j/62</sup>；YaRN：按训练长度内转过�
 <div class="sub" style="font-size:13px;margin:6px 0 0"><b>每对转到的角度 vs 训练时见过的范围</b>（纵轴对数刻度，单位 rad，不按圆周折回；图例在下面，两张图共用）</div>
 <svg id="g3" width="100%" height="380"></svg>
 <div class="leg" id="leg2"></div>
-<div style="margin:4px 0"><button class="hideall">全部隐藏</button> <button class="showall">全部显示</button> <span style="font-size:12px;color:#666">（点图例单独显示 / 隐藏；悬停构造:x 看它是什么）</span></div>
+<div style="margin:4px 0"><button class="hideall">全部隐藏</button> <button class="showall">全部显示</button> <button class="onlypi">只看 PI（s = 4 / 2 / 0.5）</button> <span style="font-size:12px;color:#666">（点图例单独显示 / 隐藏；悬停构造:x 看它是什么）</span></div>
 <div class="ctrl" style="margin:6px 0 8px;padding:6px 8px;background:#f6f8fb;border-radius:6px"><label>位置差 Δ = i − j（最小 1，对数刻度，也可直接输入）<input id="d" type="range" min="0" max="1000" step="1" value="0" style="width:380px"> <input id="dn" type="number" min="1" max="4095" value="1" style="width:70px"> <b id="dv"></b></label>
 <label>扩展倍数 s <select id="s"><option>2</option><option selected>4</option><option>8</option><option>16</option></select>（目标长度 <span id="lv"></span>）</label></div>
 <div class="note" style="margin:6px 0 2px">灰色粗线 = 训练时（Δ ≤ 1023）这一对最大转到的角度 1023·θ_j，线下的灰色区域 = 见过的角度。左边 j ≤ 17 在训练里已经转满至少一圈（灰线在“一整圈 2π”上方），整列都算见过，转多少都不越界。右边 j ≥ 18 转不满一圈：<b>点落在灰线上方 = 越界</b>（画成红圈；超出不到 1% 的不算，比如 s = 4 时 4095 / 4 = 1023.75）。拖动上面的 Δ 看：Δ ≤ 1023 时所有方法都在灰线以下；Δ 超过 1024 后，原始 RoPE 和构造:j、k、l 的低频点越过灰线（Δ = 4095 时 4 倍）；构造:f、g、m 和 PI / YaRN 被压回灰线以下；NTK 只压了一部分（Δ = 4095 时 j = 18…30 仍超出，最多 1.79 倍），这和它在 3–4k 段 loss 变差（5.01）对得上。</div>
@@ -49,7 +49,7 @@ PI：s_j = s；NTK：s_j = s<sup>2j/62</sup>；YaRN：按训练长度内转过�
 <div class="ctrl"><label><input type="checkbox" id="inv"> 改看 1/s_j（频率保留了多少）</label></div>
 <svg id="g" width="100%" height="460"></svg>
 <div class="leg" id="leg"></div>
-<div style="margin:4px 0"><button class="hideall">全部隐藏</button> <button class="showall">全部显示</button> <span style="font-size:12px;color:#666">（点图例单独显示 / 隐藏；悬停构造:x 看它是什么）</span></div>
+<div style="margin:4px 0"><button class="hideall">全部隐藏</button> <button class="showall">全部显示</button> <button class="onlypi">只看 PI（s = 4 / 2 / 0.5）</button> <span style="font-size:12px;color:#666">（点图例单独显示 / 隐藏；悬停构造:x 看它是什么）</span></div>
 <div class="note" style="color:#cf222e">SP 类的构造（构造:f(SP) – m(SP)）不画在这张图和下面的数值表里：它们不是 θ_j / s_j 的形式，没有固定的 s_j。f – i 按距离分段（Δ ≤ K 不动，之后所有维度对按同一个倍数压缩），在某个 Δ 上 32 对的等效 s_j 都相同，画出来只是一条随 Δ 上下移动的横线；j、k、l 只是在原角度上加偏差，m 是 j 加上随距离平滑变化的压缩，都算不出固定的 s_j。它们的形状请看上面的“每对的角度偏差”图和 32 个小圆（拖动 Δ），以及页面最下方的热力图。</div>
 <div class="note" id="lossnote"></div>
 </div>
@@ -77,6 +77,8 @@ const D = {"longrope": [1.0, 1.046, 1.077, 1.144, 1.289, 1.289, 1.308, 1.4, 1.58
 const theta = J.map(j => Math.pow(10000, -2 * j / dh)), turns = theta.map(t => T * t / (2 * Math.PI));
 const M = [
   {k: 'pi', label: 'PI', color: '#D55E00', f: s => J.map(() => s)},
+  {k: 'pi_0.5', label: 'PI s=0.5', full: '所有维 s_j = 0.5：位置 m 当成 m/0.5（角度 ×2）；固定，不随上面的 s 变', color: '#CB181D', dash: '2,3', f: () => J.map(() => 0.5)},
+  {k: 'pi_2', label: 'PI s=2', full: '所有维 s_j = 2：位置 m 当成 m/2（角度 ×0.5）；固定，不随上面的 s 变', color: '#FB6A4A', dash: '2,3', f: () => J.map(() => 2)},
   {k: 'ntk', label: 'NTK', color: '#0072B2', f: s => J.map(j => Math.pow(s, 2 * j / (dh - 2)))},
   {k: 'yarn', label: 'YaRN', color: '#009E73', f: s => turns.map(t => { const r = Math.min(1, Math.max(0, (t - 1) / 31)); return 1 / ((1 - r) / s + r); })},
   {k: 'longrope', label: 'LongRoPE（搜索，仅 s=4）', color: '#CC79A7', f: s => s === 4 ? D.longrope : null},
@@ -234,6 +236,7 @@ function drawA(series, d) {                       // raw angle per pair (log y) 
 }
 const DMAX = 4095, LG = Math.log2(DMAX), dmap = v => Math.min(DMAX, Math.max(1, Math.round(Math.pow(2, v / 1000 * LG))));   // slider 0..1000 -> delta 1..4095 (log scale)
 st.d = 1; document.getElementById('dn').onchange = e => { st.d = Math.min(DMAX, Math.max(1, Math.round(+e.target.value) || 1)); document.getElementById('d').value = Math.round(Math.log2(st.d) / LG * 1000); draw(); };
+document.querySelectorAll('.onlypi').forEach(bt => bt.onclick = () => { hidden.clear(); M.forEach(m => { if (m.k !== 'pi' && !m.k.startsWith('pi_')) hidden.add(m.k); }); (window.CRAFT ? CRAFT.on() : []).forEach(c => hidden.add('cr:' + c.key)); draw(); });
 document.getElementById('d').oninput = e => { st.d = dmap(+e.target.value); draw(); };
 document.getElementById('s').onchange = e => { st.s = +e.target.value; draw(); };
 document.getElementById('inv').onchange = e => { st.inv = e.target.checked; draw(); };
