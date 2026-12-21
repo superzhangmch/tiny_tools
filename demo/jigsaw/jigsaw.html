@@ -1,0 +1,1088 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>撕纸拼图（纯前端）</title>
+<style>
+  :root { --bg:#1e1f22; --panel:#2b2d31; --fg:#ddd; --acc:#4ea1ff; --b:#ff9b3d; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:13px -apple-system,system-ui,sans-serif; height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; gap:6px; align-items:center; padding:6px 8px; background:var(--panel); flex-wrap:wrap; }
+  header .sep { width:1px; height:22px; background:#555; margin:0 4px; }
+  button { background:#3a3d44; color:var(--fg); border:1px solid #555; border-radius:4px; padding:4px 9px; cursor:pointer; font-size:13px; }
+  button:hover { background:#4a4e57; }
+  button.primary { background:#2d6a3e; border-color:#3c8a52; }
+  button.danger { background:#6a2d2d; border-color:#8a3c3c; }
+  button:disabled { opacity:.4; cursor:default; }
+  #status { margin-left:auto; color:#aaa; white-space:nowrap; }
+  #prog { width:140px; height:8px; background:#444; border-radius:4px; overflow:hidden; display:inline-block; vertical-align:middle; }
+  #prog > div { height:100%; width:0; background:var(--acc); }
+  main { flex:1; display:flex; min-height:0; }
+  #side { width:230px; overflow-y:auto; background:#25272b; padding:6px; display:grid; grid-template-columns:1fr 1fr; gap:6px; align-content:start; }
+  .blk { background:#1b1c1f; border:2px solid transparent; border-radius:5px; padding:2px; cursor:pointer; position:relative; }
+  .blk canvas { width:100%; display:block; }
+  .blk .lbl { position:absolute; left:3px; top:1px; font-size:11px; color:#ff0; text-shadow:0 0 2px #000; }
+  .blk.a { border-color:var(--acc); }
+  .blk.b { border:3px solid transparent; border-image:repeating-linear-gradient(45deg,#ff2a2a 0 7px,#1e6bff 7px 14px) 3; }
+  .blk .tag { position:absolute; right:3px; top:1px; font-size:11px; font-weight:bold; padding:0 4px; border-radius:3px; }
+  .blk.a .tag { background:var(--acc); color:#000; } .blk.b .tag { background:#ff2a2a; color:#fff; }
+  #selB.on { background:#ff2a2a; color:#fff; border-color:#ff2a2a; }
+  .bline { display:inline-block; width:26px; height:4px; vertical-align:middle; background:repeating-linear-gradient(90deg,#ff2a2a 0 6px,#1e6bff 6px 12px); }
+  #editRow button { padding:9px 18px; font-size:15px; }
+  #btnEdit.on { background:#e6b800; color:#000; border-color:#e6b800; }
+  #seg { position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:50; display:none; }
+  #seg .sbox { position:absolute; inset:16px; background:var(--panel); border-radius:8px; display:flex; flex-direction:column; padding:8px; gap:6px; }
+  #seg .shead { display:flex; gap:10px; align-items:center; } #seg .shead button { margin-left:auto; }
+  #seg .sctl { display:flex; gap:10px; flex-wrap:wrap; align-items:center; } #seg .sctl input[type=range] { width:110px; vertical-align:middle; }
+  #seg .swrap { flex:1; min-height:0; background:#111; border-radius:5px; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+  #seg canvas { max-width:100%; max-height:100%; cursor:pointer; }
+  #seg .sep { width:1px; height:20px; background:#555; }
+  #segTabs { display:flex; gap:6px; flex-wrap:wrap; } #segTabs:empty { display:none; }
+  #segTabs span { border:1px solid #555; border-radius:5px; padding:3px 4px 3px 8px; cursor:pointer; font-size:13px; white-space:nowrap; }
+  #segTabs span.on { border-color:var(--acc); background:#2a3a2a; } #segTabs b { font-weight:normal; color:#aaa; } #segTabs button { padding:0 6px; margin-left:4px; }
+  #seg .swarn { background:#4a3a00; border:1px solid #e6b800; color:#ffe680; border-radius:6px; padding:7px 10px; font-size:14px; line-height:1.5; } #seg .swarn b { color:#fff; }
+  #seg .snote { font-size:12px; color:#aaa; line-height:1.5; }
+  @media (max-width: 820px) { #seg .sbox { inset:4px; } #seg .sctl { gap:6px; font-size:12px; } #seg .sctl input[type=range] { width:80px; } }
+  #busy { position:absolute; left:50%; top:45%; transform:translate(-50%,-50%); background:rgba(0,0,0,.75); padding:14px 20px; border-radius:8px; font-size:15px; text-align:center; display:none; }
+  #busy .pb { width:220px; height:8px; background:#444; border-radius:4px; overflow:hidden; margin-top:8px; } #busy .pb div { height:100%; width:0; background:var(--acc); }
+  #center { flex:1; position:relative; min-width:0; }
+  #view { width:100%; height:100%; display:block; cursor:grab; }
+  #info { position:absolute; left:8px; top:8px; background:rgba(0,0,0,.6); padding:6px 9px; border-radius:5px; line-height:1.6; pointer-events:none; }
+  #help { position:absolute; right:8px; top:8px; background:rgba(0,0,0,.6); padding:6px 9px; border-radius:5px; line-height:1.6; font-size:12px; color:#bbb; }
+  #help b { color:#fff; }
+  #bar { position:absolute; left:50%; bottom:10px; transform:translateX(-50%); display:flex; gap:6px; }
+  #bar button { padding:7px 14px; font-size:14px; }
+  .tabs button.on, .seg button.on { background:var(--acc); color:#000; }
+  .seg button:first-child, .tabs button:first-child { border-radius:4px 0 0 4px; } .seg button:last-child, .tabs button:last-child { border-radius:0 4px 4px 0; margin-left:-1px; }
+  details.more { position:relative; } details.more summary { list-style:none; cursor:pointer; background:#3a3d44; border:1px solid #555; border-radius:4px; padding:4px 9px; }
+  details.more summary::-webkit-details-marker { display:none; }
+  details.more .menu { position:absolute; z-index:10; top:110%; left:0; background:var(--panel); border:1px solid #555; border-radius:6px; padding:8px; display:flex; flex-direction:column; gap:6px; min-width:180px; }
+  details.more input { width:46px; background:#1b1c1f; color:#fff; border:1px solid #555; border-radius:3px; padding:2px 4px; }
+  #bar { flex-direction:column; align-items:center; }
+  #bar .row { display:flex; gap:6px; }
+  #bar .tools button { padding:5px 9px; font-size:13px; background:rgba(58,61,68,.92); }
+  #bar .glab { align-self:center; font-weight:bold; font-size:12px; padding:3px 7px; border-radius:4px; white-space:nowrap; }
+  #bar .glab.a { background:var(--acc); color:#000; } #bar .glab.b { background:linear-gradient(90deg,#ff2a2a 50%,#1e6bff 50%); color:#fff; text-shadow:0 0 2px #000; }
+  #view { touch-action:none; }
+  #cstrip { display:flex; gap:5px; overflow-x:auto; max-width:min(900px, 96vw); padding:2px; }
+  #cstrip:empty { display:none; }
+  #cstrip .ct { flex:none; position:relative; border:2px solid #444; border-radius:5px; background:rgba(20,20,22,.92); cursor:pointer; }
+  #cstrip .ct.on { border-color:#ff9b3d; }
+  #cstrip .ct canvas { display:block; width:110px; height:82px; }
+  #cstrip .ct span { position:absolute; left:3px; top:1px; font-size:11px; color:#ff0; text-shadow:0 0 2px #000; }
+  #help.hide { display:none; }
+  @media (max-width: 820px) {
+    body { font-size:12px; height:100dvh; }
+    header { padding:4px; gap:4px; }
+    header .sep { display:none; }
+    button, details.more summary { padding:6px 8px; font-size:13px; }
+    #status { order:99; width:100%; margin-left:0; font-size:11px; }
+    #prog { width:70px; }
+    main { flex-direction:column-reverse; }
+    #side { width:100%; height:92px; flex:none; display:flex; overflow-x:auto; overflow-y:hidden; padding:4px; gap:4px; }
+    .blk { flex:none; width:96px; }
+    .blk canvas { height:72px; width:96px; object-fit:contain; }
+    #help { display:none; } #help.show { display:block; left:8px; right:8px; top:auto; bottom:110px; }
+    #info { font-size:11px; padding:4px 6px; left:4px; top:4px; max-width:calc(100% - 8px); }
+    #bar { bottom:6px; width:calc(100% - 8px); gap:5px; }
+    #bar .row { width:100%; justify-content:space-between; }
+    #cstrip { max-width:100%; width:100%; } #cstrip .ct canvas { width:92px; height:70px; }
+    #bar .tools button { flex:1; padding:8px 0; font-size:13px; }
+    #bar .main button { flex:1; padding:11px 0; font-size:16px; }
+    details.more .menu { left:auto; right:0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <span class="tabs"><button id="tabCand" class="on">候选审核</button><button id="tabAll">总览</button></span>
+  <span class="sep"></span>
+  <button id="btnNbr" title="拿 A 和其余所有块逐一试拼，列出最像的候选">为 A 找邻居</button>
+  <span class="sep"></span>
+  <button id="selB" title="点一下，再点任意一个块 B：立即只试 A 和 B 的拼法">和某块试拼…</button>
+  <button id="btnEdit" title="调整块 A 内部各片的位置/角度，或把某片移出" disabled>编辑 A 内部</button>
+  <button id="btnUndo">撤销</button>
+  <button id="btnHelp2" title="操作说明（再点关闭）">?</button>
+  <details class="more"><summary>更多 ▾</summary><div class="menu">
+    <label title="限定 B 的旋转角（度），空=不限">B 角度 <input id="thC" size="3" placeholder="任意"> ± <input id="thR" size="3" value="180"></label>
+    <button id="btnSeg">📷 换一张照片（重新识别）…</button>
+    <button id="btnExport">导出状态</button>
+    <button id="btnImport">导入状态</button>
+    <button id="btnPng">导出 A 为 PNG</button>
+    <button id="btnHelp">操作说明</button>
+    <button id="btnReset" class="danger">重置（全部打散）</button>
+  </div></details>
+  <span id="status"><span id="prog"><div></div></span> <span id="stxt">就绪</span></span>
+</header>
+<main>
+  <div id="side"></div>
+  <div id="center">
+    <canvas id="view"></canvas>
+    <div id="info"></div>
+    <div id="busy"><div id="busyT">搜索中…</div><div class="pb"><div id="busyP"></div></div><div style="font-size:12px;color:#aaa;margin-top:6px">全部试完后才显示候选</div></div>
+    <div id="bar">
+      <div id="cstrip"></div>
+      <div class="row tools" id="rowA">
+        <span class="glab a" id="labA">A</span>
+        <button id="aRL15" title="A 逆时针 15°（[ 键，Shift=1°）">⟲15°</button><button id="aRL1" title="A 逆时针 1°">⟲1°</button>
+        <button id="aRR1" title="A 顺时针 1°">⟳1°</button><button id="aRR15" title="A 顺时针 15°（] 键）">⟳15°</button>
+        <button id="tView" title="A 旋转 90° (R)">↻90°</button>
+        <button id="tFit" title="复位缩放 (0)">⤢ 复位</button>
+      </div>
+      <div class="row tools" id="rowB">
+        <span class="glab b" id="labB">B</span>
+        <button id="tRL5" title="B 逆时针 5°（Q，Shift 加大）">⟲5°</button><button id="tRL1" title="B 逆时针 1°">⟲1°</button>
+        <button id="tRR1" title="B 顺时针 1°">⟳1°</button><button id="tRR5" title="B 顺时针 5°（E）">⟳5°</button>
+        <button id="bSnap" title="吸附到附近最贴合的位置 (S)">🧲 吸附</button>
+      </div>
+      <div class="row edit" id="editRow" style="display:none">
+        <button id="eOut" class="danger" title="把选中的片从块里拿出来，成为单独的块">⇱ 移出此片</button>
+        <button id="eDone" class="primary">✓ 完成编辑</button>
+      </div>
+      <div class="row main">
+        <button id="bPrev">←</button>
+        <button id="bRej" class="danger">✗ 不对</button>
+        <button id="bAcc" class="primary">✓ 合并</button>
+        <button id="bNext">→</button>
+      </div>
+    </div>
+    <div id="help" class="hide" title="点击关闭">
+      <b>点击</b>块 = 设为 A（蓝框，主块）<br>
+      <b>编辑 A 内部</b>：选中已合并的块后可调整其中某片（拖动/旋转/吸附/移出）<br>
+      <b>和某块试拼…</b> 再点任意一块 = 立即只试 A 和它的拼法<br>
+      <b>手机</b>：单指拖 B 块（红蓝虚线框），双指缩放/平移，下方按钮旋转<br>
+      <b>拖动</b>画面里的 B 块 = 手动挪 B　<b>Q/E</b> 旋转 B（Shift 加大）<br>
+      <b>I/J/K/L</b> 微移 B 1px（Shift 5px）　<b>[ ]</b> 旋转 A 15°（Shift 1°）　<b>R</b> A 转 90°<br>
+      <b>滚轮</b> 缩放　<b>右键拖动</b> 平移视图　<b>S</b> 吸附到最近的贴合位置
+    </div>
+  </div>
+</main>
+<input type="file" id="fileIn" accept=".json" style="display:none">
+<input type="file" id="imgIn" accept="image/*" multiple style="display:none">
+<div id="seg"><div class="sbox">
+  <div class="shead"><b>识别碎片</b><span id="segMsg" style="color:#aaa"></span><button id="segClose">✕</button></div>
+  <div class="swarn">⚠ 照片要求：碎片平铺在<b>纯色背景</b>上（如深色桌布、纯色纸板），背景颜色要和碎片明显不同；碎片之间、碎片和编号之间<b>互不接触</b>，也不要碰到照片边缘。不满足时识别会出错。</div>
+  <div class="sctl">
+    <button id="segPick">＋ 添加照片…</button>
+    <button id="segDemo" title="载入两张示例照片（patch1.jpg、patch2.jpg，与本页放在同一目录）">载入示例图片</button>
+    <label>灵敏度 <input type="range" id="segT" min="2" max="60" step="0.5"> <span id="segTv"></span></label>
+    <label>补缺口 <input type="range" id="segC" min="0" max="12" step="1" value="1"> <span id="segCv"></span></label>
+    <label title="比「典型碎片」面积的这个比例还小的区域会被去掉（例如编号标签、碎屑）">去掉小块 <input type="range" id="segA" min="0" max="60" step="1" value="20"> <span id="segAv"></span></label>
+    <button id="segAuto" title="重新自动估计灵敏度">自动</button>
+    <button id="segOk" class="primary" disabled>使用这些碎片</button>
+    <button id="segResume" style="display:none"></button>
+  </div>
+  <div id="segTabs"></div>
+  <div class="swrap"><canvas id="segCv2"></canvas></div>
+  <div class="snote">规则（假设碎片平铺在<b>纯色背景</b>上）：取照片四周一圈的颜色作为背景色，与它色差大的区域算碎片。<b>可以添加多张照片</b>（碎片多时分几次拍），每张单独识别、单独调参数，最后合在一起拼；多张照片请尽量用<b>相同的拍摄距离</b>，碎片大小才一致。比「典型碎片」小很多的区域（编号标签、碎屑）会自动去掉。<b>点击某个轮廓</b>可排除/恢复它。拍照建议：碎片互不接触、不碰照片边缘，光线均匀。</div>
+</div></div>
+<script>
+'use strict';
+let D = null, CUSTOM = true, SKEY = 'jigsaw2_state';
+let U = 1; // web px per original low-res px; keeps search cost/thresholds scale-invariant
+const $ = id => document.getElementById(id);
+// ---------- affine helpers: [a,b,c,d,e,f] => x'=a x+b y+c, y'=d x+e y+f
+const I = () => [1, 0, 0, 0, 1, 0];
+const mul = (m, n) => [m[0]*n[0]+m[1]*n[3], m[0]*n[1]+m[1]*n[4], m[0]*n[2]+m[1]*n[5]+m[2],
+                      m[3]*n[0]+m[4]*n[3], m[3]*n[1]+m[4]*n[4], m[3]*n[2]+m[4]*n[5]+m[5]];
+const inv = m => { const det = m[0]*m[4]-m[1]*m[3]; const a=m[4]/det, b=-m[1]/det, d=-m[3]/det, e=m[0]/det;
+  return [a, b, -(a*m[2]+b*m[5]), d, e, -(d*m[2]+e*m[5])]; };
+const ap = (m, x, y) => [m[0]*x+m[1]*y+m[2], m[3]*x+m[4]*y+m[5]];
+const rot = (t, cx = 0, cy = 0) => { const c = Math.cos(t), s = Math.sin(t); return [c, -s, cx - c*cx + s*cy, s, c, cy - s*cx - c*cy]; };
+const tr = (x, y) => [1, 0, x, 0, 1, y];
+const setT = (ctx, m) => ctx.setTransform(m[0], m[3], m[1], m[4], m[2], m[5]);
+
+// ---------- pieces: masked crops from the photo
+const pieces = [];
+let photo = new Image();
+photo.onload = init;
+(async () => {
+  try { const c = await idb('get', 'data'); if (c && c.pieces && c.pieces.length) { D = c; U = c.unit; } } catch (e) {}
+  // always start from the photo dialog; a previous puzzle (if any) can be resumed from there
+  const justBuilt = sessionStorage.getItem('jigsaw2_built'); sessionStorage.removeItem('jigsaw2_built');
+  if (!(D && justBuilt)) $('seg').style.display = 'block';
+  if (D) { photo.src = D.photo; $('segResume').style.display = ''; $('segResume').textContent = `继续上次的拼图（${D.pieces.length} 块）`;
+    $('segMsg').textContent = '添加照片 / 载入示例图片开始新拼图，或继续上次的拼图'; }
+  else { $('segClose').style.display = 'none'; $('segMsg').textContent = '先添加碎片平铺的照片（可多选），或载入示例图片'; }
+})();
+function idb(op, key, val) {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('jigsaw2', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onerror = () => rej(r.error);
+    r.onsuccess = () => { const t = r.result.transaction('kv', op === 'get' ? 'readonly' : 'readwrite').objectStore('kv');
+      const q = op === 'get' ? t.get(key) : t.put(val, key); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); };
+  });
+}
+let photoLab = null;
+
+function srgb2lab(r, g, b) {
+  const f = v => { v /= 255; return v <= 0.04045 ? v/12.92 : Math.pow((v+0.055)/1.055, 2.4); };
+  const R = f(r), G = f(g), B = f(b);
+  let x = (R*0.4124+G*0.3576+B*0.1805)/0.95047, y = R*0.2126+G*0.7152+B*0.0722, z = (R*0.0193+G*0.1192+B*0.9505)/1.08883;
+  const h = t => t > 0.008856 ? Math.cbrt(t) : 7.787*t + 16/116;
+  x = h(x); y = h(y); z = h(z);
+  return [116*y-16, 500*(x-y), 200*(y-z)];
+}
+
+function init() {
+  for (const p of D.pieces) {
+    const xs = [], ys = [];
+    for (let i = 0; i < p.poly.length; i += 2) { xs.push(p.poly[i]); ys.push(p.poly[i+1]); }
+    const x0 = Math.min(...xs) - 2, y0 = Math.min(...ys) - 2, x1 = Math.max(...xs) + 3, y1 = Math.max(...ys) + 3;
+    const cv = document.createElement('canvas'); cv.width = x1 - x0; cv.height = y1 - y0;
+    const c = cv.getContext('2d');
+    c.drawImage(photo, -x0, -y0);
+    c.globalCompositeOperation = 'destination-in';
+    c.beginPath();
+    for (let i = 0; i < xs.length; i++) (i ? c.lineTo : c.moveTo).call(c, xs[i] - x0, ys[i] - y0);
+    c.closePath(); c.fill();
+    pieces.push({ id: p.id, x0, y0, w: cv.width, h: cv.height, cv, xs, ys,
+                  cx: xs.reduce((a, b) => a + b) / xs.length, cy: ys.reduce((a, b) => a + b) / ys.length });
+  }
+  loadState() || resetState(false);
+  initWorker();
+  renderSide(); draw();
+  status(`已载入 ${pieces.length} 块碎片，${Object.keys(S.blocks).length} 个块`);
+}
+
+// ---------- state
+// block: {id, poses:{pieceId: affine (photo coords -> block frame)}}
+let S = null;           // {blocks:{}, nextId, rejected:[]}
+const undoStack = [];
+function resetState(withSeeds) {
+  S = { blocks: {}, nextId: 0, rejected: [] };
+  const used = new Set();
+  if (withSeeds) for (const sb of D.seedBlocks || []) {
+    const id = 'B' + (S.nextId++); const poses = {};
+    for (const [k, v] of Object.entries(sb.poses)) { poses[k] = v; used.add(+k); }
+    S.blocks[id] = { id, poses };
+  }
+  for (const p of pieces) if (!used.has(p.id)) { const id = 'B' + (S.nextId++); S.blocks[id] = { id, poses: { [p.id]: I() } }; }
+  sel.a = sel.b = null; cands = []; ci = 0; featCache.clear();
+  save();
+}
+function save() { try { localStorage.setItem(SKEY, JSON.stringify(S)); } catch (e) {} }
+function loadState() {
+  try { const s = JSON.parse(localStorage.getItem(SKEY)); if (s && s.blocks) { S = s; return true; } } catch (e) {}
+  return false;
+}
+function pushUndo() { undoStack.push(JSON.stringify(S)); if (undoStack.length > 100) undoStack.shift(); }
+const blockSize = b => Object.keys(b.poses).length;
+
+// ---------- block rasterisation & dock features
+const featCache = new Map(); // key id|s -> features
+function blockBounds(b) {
+  let mnx = 1e9, mny = 1e9, mxx = -1e9, mxy = -1e9;
+  for (const [k, M] of Object.entries(b.poses)) {
+    const p = pieces[k];
+    for (let i = 0; i < p.xs.length; i++) { const [x, y] = ap(M, p.xs[i], p.ys[i]);
+      if (x < mnx) mnx = x; if (y < mny) mny = y; if (x > mxx) mxx = x; if (y > mxy) mxy = y; }
+  }
+  return [mnx, mny, mxx, mxy];
+}
+function drawBlock(ctx, b, view, extra) {
+  for (const [k, M] of Object.entries(b.poses)) {
+    const p = pieces[k]; setT(ctx, mul(view, extra ? mul(extra, M) : M));
+    ctx.drawImage(p.cv, p.x0, p.y0);
+  }
+}
+function rasterFeatures(b, s) {
+  if (featCache.has(b.id + '|' + s)) return featCache.get(b.id + '|' + s);
+  const [mnx, mny, mxx, mxy] = blockBounds(b);
+  const pad = 4, W = Math.ceil((mxx - mnx) * s) + 2*pad, H = Math.ceil((mxy - mny) * s) + 2*pad;
+  const ox = mnx - pad / s, oy = mny - pad / s;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  drawBlock(ctx, b, [s, 0, -s*ox, 0, s, -s*oy]);
+  const px = ctx.getImageData(0, 0, W, H).data;
+  const N = W * H, ins = new Uint8Array(N), L = new Float32Array(N), A = new Float32Array(N), B = new Float32Array(N);
+  for (let i = 0; i < N; i++) if (px[4*i+3] > 160) { ins[i] = 1; const lab = srgb2lab(px[4*i], px[4*i+1], px[4*i+2]); L[i] = lab[0]; A[i] = lab[1]; B[i] = lab[2]; }
+  const erode = m => { const o = new Uint8Array(N); for (let y = 1; y < H-1; y++) for (let x = 1; x < W-1; x++) { const i = y*W+x;
+      o[i] = m[i] & m[i-1] & m[i+1] & m[i-W] & m[i+W] & m[i-W-1] & m[i-W+1] & m[i+W-1] & m[i+W+1]; } return o; };
+  const dilate = m => { const o = new Uint8Array(N); for (let y = 1; y < H-1; y++) for (let x = 1; x < W-1; x++) { const i = y*W+x;
+      o[i] = m[i] | m[i-1] | m[i+1] | m[i-W] | m[i+W] | m[i-W-1] | m[i-W+1] | m[i+W-1] | m[i+W+1]; } return o; };
+  const e1 = erode(ins), e2 = erode(e1), d2 = dilate(dilate(ins));
+  // integral images over e2 for neighbourhood colour
+  const W1 = W + 1, IC = new Float64Array(W1*(H+1)), IL = new Float64Array(W1*(H+1)), IA = new Float64Array(W1*(H+1)), IB = new Float64Array(W1*(H+1));
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y*W+x, j = (y+1)*W1+x+1, m = e2[i];
+    IC[j] = m + IC[j-1] + IC[j-W1] - IC[j-W1-1]; IL[j] = m*L[i] + IL[j-1] + IL[j-W1] - IL[j-W1-1];
+    IA[j] = m*A[i] + IA[j-1] + IA[j-W1] - IA[j-W1-1]; IB[j] = m*B[i] + IB[j-1] + IB[j-W1] - IB[j-W1-1]; }
+  const R = 3;
+  const nb = (x, y) => { const xa = Math.max(0, x-R), ya = Math.max(0, y-R), xb = Math.min(W, x+R+1), yb = Math.min(H, y+R+1);
+    const q = (I_) => I_[yb*W1+xb] - I_[ya*W1+xb] - I_[yb*W1+xa] + I_[ya*W1+xa];
+    const c = q(IC); return c < 1 ? null : [q(IL)/c, q(IA)/c, q(IB)/c]; };
+  const ring = [], edge = [], inner = [];
+  let sx = 0, sy = 0, sn = 0;
+  for (let y = 1; y < H-1; y++) for (let x = 1; x < W-1; x++) {
+    const i = y*W+x, gx = ox + x / s, gy = oy + y / s;
+    if (ins[i]) { sx += gx; sy += gy; sn++; }
+    if (!ins[i] && d2[i]) { const c = nb(x, y); if (c) ring.push(gx, gy, c[0], c[1], c[2]); }
+    else if (ins[i] && !e1[i]) { const c = nb(x, y); if (c) edge.push(gx, gy, c[0], c[1], c[2]); }
+    if (e2[i] && (x % 3 === 0) && (y % 3 === 0)) inner.push(gx, gy);
+  }
+  const f = { id: b.id, s, W, H, ox, oy, e2, cx: sx / sn, cy: sy / sn,
+              ring: new Float32Array(ring), edge: new Float32Array(edge), inner: new Float32Array(inner) };
+  featCache.set(b.id + '|' + s, f);
+  return f;
+}
+
+// ---------- docking (also runs inside the worker: keep self-contained)
+function dockCore(A, B, opt) {
+  // A,B: features. returns [{th, tx, ty, score, vote, ov}] ; transform maps B frame -> A frame: x' = R(th)(x - cB) + T
+  const sig = opt.sigma || 10, cut = 9 * sig * sig;
+  const g = 1 / A.s; // vote grid resolution in px
+  // subsample B edge points
+  const ne = B.edge.length / 5, stepE = Math.max(1, Math.floor(ne / (opt.maxEdge || 160)));
+  const qx = [], qy = [], qL = [], qA = [], qB = [];
+  for (let i = 0; i < ne; i += stepE) { qx.push(B.edge[5*i] - B.cx); qy.push(B.edge[5*i+1] - B.cy); qL.push(B.edge[5*i+2]); qA.push(B.edge[5*i+3]); qB.push(B.edge[5*i+4]); }
+  const nr = A.ring.length / 5;
+  // sparse colour-compatible pairs (theta independent)
+  const pb = [], pa = [], pw = [];
+  for (let i = 0; i < qx.length; i++) for (let j = 0; j < nr; j++) {
+    const dl = (qL[i] - A.ring[5*j+2]) * 0.5, da = (qA[i] - A.ring[5*j+3]) * 1.5, db = (qB[i] - A.ring[5*j+4]) * 1.5;
+    const d2 = dl*dl + da*da + db*db;
+    if (d2 < cut) { pb.push(i); pa.push(j); pw.push(Math.exp(-d2 / (2*sig*sig))); }
+  }
+  let rB = 0; for (let i = 0; i < qx.length; i++) rB = Math.max(rB, Math.hypot(qx[i], qy[i]));
+  let mnx = 1e9, mny = 1e9, mxx = -1e9, mxy = -1e9;
+  for (let j = 0; j < nr; j++) { const x = A.ring[5*j], y = A.ring[5*j+1]; if (x < mnx) mnx = x; if (y < mny) mny = y; if (x > mxx) mxx = x; if (y > mxy) mxy = y; }
+  let gx0 = mnx - rB - 2, gy0 = mny - rB - 2, gx1 = mxx + rB + 2, gy1 = mxy + rB + 2;
+  if (opt.tWin) { gx0 = Math.max(gx0, opt.tWin[0]); gy0 = Math.max(gy0, opt.tWin[1]); gx1 = Math.min(gx1, opt.tWin[2]); gy1 = Math.min(gy1, opt.tWin[3]); }
+  const GW = Math.max(1, Math.ceil((gx1 - gx0) / g) + 1), GH = Math.max(1, Math.ceil((gy1 - gy0) / g) + 1);
+  const acc = new Float32Array(GW * GH), sm = new Float32Array(GW * GH);
+  const nP = pb.length, ax = new Float32Array(nP), ay = new Float32Array(nP), bx = new Float32Array(nP), by = new Float32Array(nP), w = new Float32Array(pw);
+  for (let k = 0; k < nP; k++) { ax[k] = A.ring[5*pa[k]]; ay[k] = A.ring[5*pa[k]+1]; bx[k] = qx[pb[k]]; by[k] = qy[pb[k]]; }
+  const res = [];
+  const nIn = B.inner.length / 2, stepI = Math.max(1, Math.floor(nIn / 400));
+  for (const th of opt.thetas) {
+    const c = Math.cos(th), sn = Math.sin(th);
+    acc.fill(0);
+    for (let k = 0; k < nP; k++) {
+      const tx = ax[k] - (c*bx[k] - sn*by[k]), ty = ay[k] - (sn*bx[k] + c*by[k]);
+      const ix = Math.round((tx - gx0) / g), iy = Math.round((ty - gy0) / g);
+      if (ix >= 0 && iy >= 0 && ix < GW && iy < GH) acc[iy*GW + ix] += w[k];
+    }
+    // 3x3 smoothing
+    for (let y = 1; y < GH-1; y++) for (let x = 1; x < GW-1; x++) { const i = y*GW+x;
+      sm[i] = acc[i] + 0.5*(acc[i-1]+acc[i+1]+acc[i-GW]+acc[i+GW]) + 0.25*(acc[i-GW-1]+acc[i-GW+1]+acc[i+GW-1]+acc[i+GW+1]); }
+    // top peaks with NMS
+    const peaks = [];
+    for (let rep = 0; rep < (opt.peaks || 3); rep++) {
+      let best = -1, bi = -1;
+      for (let i = 0; i < sm.length; i++) if (sm[i] > best) { best = sm[i]; bi = i; }
+      if (best <= 0) break;
+      const py = Math.floor(bi / GW), px = bi % GW;
+      peaks.push([px, py, best]);
+      for (let y = Math.max(0, py-4); y < Math.min(GH, py+5); y++) for (let x = Math.max(0, px-4); x < Math.min(GW, px+5); x++) sm[y*GW+x] = 0;
+    }
+    for (const [px, py, vote] of peaks) {
+      const tx = gx0 + px * g, ty = gy0 + py * g;
+      // overlap: B interior points landing inside A's eroded mask
+      let hit = 0, tot = 0;
+      for (let i = 0; i < nIn; i += stepI) {
+        const x = B.inner[2*i] - B.cx, y = B.inner[2*i+1] - B.cy;
+        const X = c*x - sn*y + tx, Y = sn*x + c*y + ty;
+        const rx = Math.round((X - A.ox) * A.s), ry = Math.round((Y - A.oy) * A.s);
+        tot++; if (rx >= 0 && ry >= 0 && rx < A.W && ry < A.H && A.e2[ry*A.W + rx]) hit++;
+      }
+      const ov = tot ? hit / tot : 0;
+      res.push({ th, tx, ty, vote, ov, score: vote * Math.max(0, 1 - 5*ov) });
+    }
+  }
+  res.sort((a, b) => b.score - a.score);
+  const out = [];
+  for (const r of res) {
+    if (out.some(o => Math.abs(((r.th - o.th + 3*Math.PI) % (2*Math.PI)) - Math.PI) < 0.08 && Math.hypot(r.tx - o.tx, r.ty - o.ty) < (opt.dedup || 6))) continue;
+    out.push(r); if (out.length >= (opt.top || 5)) break;
+  }
+  return out;
+}
+const thetaList = (stepDeg, cDeg, rDeg) => { const out = []; const c = cDeg == null ? 0 : cDeg, r = rDeg == null ? 180 : rDeg;
+  for (let d = -r; d < r + 1e-9; d += stepDeg) { if (r >= 180 && d >= 180) break; out.push((c + d) * Math.PI / 180); } return out; };
+const candG = (r, B) => { const c = Math.cos(r.th), s = Math.sin(r.th); return [c, -s, r.tx - (c*B.cx - s*B.cy), s, c, r.ty - (s*B.cx + c*B.cy)]; };
+
+// ---------- worker
+let worker = null, jobSeq = 0; const jobs = {};
+function initWorker() {
+  const src = `const dockCore = ${dockCore.toString()};
+  const feats = {};
+  onmessage = e => { const m = e.data;
+    if (m.type === 'feat') { feats[m.f.id] = m.f; return; }
+    if (m.type === 'drop') { delete feats[m.id]; return; }
+    if (m.type === 'run') {
+      for (let i = 0; i < m.pairs.length; i++) {
+        const [a, b] = m.pairs[i]; const A = feats[a], B = feats[b];
+        const r = (A && B) ? dockCore(A, B, m.opt) : [];
+        postMessage({ type: 'res', job: m.job, a, b, r, done: i + 1, total: m.pairs.length });
+      }
+    } };`;
+  try { worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); }
+  catch (e) { console.warn('worker unavailable, using main thread', e); worker = null; }
+  if (worker) worker.onmessage = e => { const m = e.data; const j = jobs[m.job]; if (j) j.onRes(m); };
+}
+const sentFeat = new Set();
+function runPairs(pairs, opt, onRes, onDone) {
+  const job = ++jobSeq;
+  const s = opt.s;
+  const featOf = id => rasterFeatures(S.blocks[id], s);
+  if (worker) {
+    for (const [a, b] of pairs) for (const id of [a, b]) { const k = id + '|' + s; if (!sentFeat.has(k)) {
+      const f = featOf(id); worker.postMessage({ type: 'feat', f: { ...f, id: k } }); sentFeat.add(k); } }
+    jobs[job] = { onRes: m => { onRes(m.a.split('|')[0], m.b.split('|')[0], m.r, m.done, m.total); if (m.done === m.total) { delete jobs[job]; onDone && onDone(); } } };
+    worker.postMessage({ type: 'run', job, pairs: pairs.map(([a, b]) => [a + '|' + s, b + '|' + s]), opt });
+  } else {
+    let i = 0; const step = () => { const t0 = performance.now();
+      while (i < pairs.length && performance.now() - t0 < 30) { const [a, b] = pairs[i++]; onRes(a, b, dockCore(featOf(a), featOf(b), opt), i, pairs.length); }
+      if (i < pairs.length) setTimeout(step, 0); else onDone && onDone(); };
+    step();
+  }
+  return job;
+}
+function invalidate(id) {
+  for (const k of [...featCache.keys()]) if (k.startsWith(id + '|')) featCache.delete(k);
+  for (const k of [...sentFeat]) if (k.startsWith(id + '|')) { sentFeat.delete(k); worker && worker.postMessage({ type: 'drop', id: k }); }
+}
+
+// ---------- candidates
+let cands = [], ci = 0, mode = 'cand', viewRot = 0, zoom = 1, pan = [0, 0];
+const sel = { a: null, b: null }; let selMode = 'A';
+let curG = null; // editable transform for current candidate
+const rejKey = (a, b, G) => { const ids = [a, b].sort().join('~'); const t = Math.round(Math.atan2(G[3], G[0]) * 18 / Math.PI);
+  return ids + '@' + t + ':' + Math.round(G[2] / 10) + ',' + Math.round(G[5] / 10); };
+function userThetas(step) {
+  const c = $('thC').value.trim(), r = $('thR').value.trim();
+  return c === '' ? thetaList(step) : thetaList(step, +c, Math.min(180, +r || 30));
+}
+function orderPair(a, b) { return blockSize(S.blocks[a]) >= blockSize(S.blocks[b]) ? [a, b] : [b, a]; }
+let searching = false;
+let origA = null; // {id, ks:Set} pieces of A when this round's search started (for continuous merging)
+function startSearch(pairs, opt, label) {
+  if (searching) return status('上一轮搜索还没结束');
+  origA = sel.a && S.blocks[sel.a] ? { id: sel.a, ks: new Set(Object.keys(S.blocks[sel.a].poses)) } : null;
+  cands = []; ci = 0; curG = null; userNav = false; searching = true; draw(); renderStrip();
+  const pend = [];
+  $('busy').style.display = 'block'; $('busyT').textContent = `${label}：0/${pairs.length}`; $('busyP').style.width = '0';
+  const rej = new Set(S.rejected);
+  const t0 = performance.now();
+  runPairs(pairs, opt, (a, b, r, done, total) => {
+    for (const x of r) {
+      const G = candG(x, rasterFeatures(S.blocks[b], opt.s));
+      if (rej.has(rejKey(a, b, G))) continue;
+      pend.push({ a, b, G, score: x.score, ov: x.ov });
+    }
+    progress(done / total, `${label} ${done}/${total}`);
+    $('busyT').textContent = `${label}：已试 ${done}/${total} 个块`; $('busyP').style.width = (done / total * 100).toFixed(1) + '%';
+  }, () => { searching = false; $('busy').style.display = 'none'; cands = pend; sortCands(); scheduleStrip(); progress(1, `${label} 完成：${cands.length} 个候选，用时 ${((performance.now() - t0) / 1000).toFixed(1)}s`); draw(); });
+}
+let userNav = false;
+function sortCands() {
+  const cur = cands[ci];
+  // diversity: rank each placement within its (a,b) pair; best placement of every pair comes first
+  cands.sort((x, y) => y.score - x.score);
+  const seen = {}; for (const c of cands) { const k = c.a + '~' + c.b; c.rk = seen[k] = (seen[k] === undefined ? 0 : seen[k] + 1); }
+  cands.sort((x, y) => (x.rk - y.rk) || (y.score - x.score));
+  ci = (userNav && cur) ? Math.max(0, cands.indexOf(cur)) : 0;
+  if (cands.length && (!userNav || !curG)) curG = cands[ci].G.slice();
+}
+function globalSearch() {
+  const ids = Object.keys(S.blocks); const pairs = [];
+  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) pairs.push(orderPair(ids[i], ids[j]));
+  startSearch(pairs, { s: 0.6 / U, dedup: 6 * U, thetas: userThetas(4), top: 2, peaks: 2 }, '全局推荐');
+}
+function neighborSearch() {
+  if (!sel.a) return status('先点击左侧选中块 A');
+  const pairs = Object.keys(S.blocks).filter(id => id !== sel.a).map(id => [sel.a, id]);
+  startSearch(pairs, { s: 0.6 / U, dedup: 6 * U, thetas: userThetas(3), top: 3, peaks: 3 }, `为 ${sel.a} 找邻居`);
+}
+function pairSearch() {
+  if (!sel.a || !sel.b) return status('先点一个块作为 A，再点「和某块试拼…」并点另一个块');
+  startSearch([[sel.a, sel.b]], { s: 0.9 / U, dedup: 6 * U, thetas: userThetas(1.5), top: 12, peaks: 4 }, `${sel.a}–${sel.b}`);
+}
+function snap() {
+  if (mode === 'edit') return editSnap();
+  const c = cands[ci]; if (!c) return;
+  const SN = Math.min(1, 1.6 / U); const A = rasterFeatures(S.blocks[c.a], SN), B = rasterFeatures(S.blocks[c.b], SN);
+  const th0 = Math.atan2(curG[3], curG[0]); const [tx, ty] = ap(curG, B.cx, B.cy);
+  const r = dockCore(A, B, { thetas: thetaList(0.5, th0 * 180 / Math.PI, 5), tWin: [tx - 10 * U, ty - 10 * U, tx + 10 * U, ty + 10 * U], top: 1, peaks: 2, sigma: 10 });
+  if (r.length) { curG = candG(r[0], B); status(`吸附完成 score=${r[0].score.toFixed(1)} 重叠=${(r[0].ov * 100).toFixed(0)}%`); }
+  else status('附近没有更好的贴合位置');
+  draw();
+}
+function accept() {
+  if (mode === 'edit') return;
+  const c = cands[ci]; if (!c || !S.blocks[c.a] || !S.blocks[c.b]) return;
+  pushUndo();
+  const A = S.blocks[c.a], B = S.blocks[c.b];
+  for (const [k, M] of Object.entries(B.poses)) A.poses[k] = mul(curG, M);
+  delete S.blocks[c.b];
+  invalidate(c.a); invalidate(c.b);
+  save();
+  // continuous merging: keep / re-express candidates so they attach to the grown block A (frame of A is unchanged)
+  const Bin = {}; for (const [k, M] of Object.entries(B.poses)) Bin[k] = mul(curG, M); // B's pieces in A frame
+  const keep = [], seen = new Set();
+  for (const x of cands) {
+    if (x === c) continue;
+    let y = null;
+    if (x.a === c.a && x.b !== c.b) y = x;                                                    // other -> A : unchanged
+    else if (x.a === c.b && x.b !== c.a) y = { ...x, a: c.a, G: mul(curG, x.G) };            // other -> B : chain through B
+    else if (x.b === c.b && x.a !== c.a) y = { ...x, a: c.a, b: x.a, G: mul(curG, inv(x.G)) }; // B -> other : invert
+    if (!y || !S.blocks[y.b]) continue;
+    if (overlapWith(A.poses, S.blocks[y.b].poses, y.G) > 0.12) continue;  // would sit on top of the grown block (incl. the B just merged)
+    const key = rejKey(y.a, y.b, y.G); if (seen.has(key)) continue; seen.add(key);
+    keep.push(y);
+  }
+  cands = keep; userNav = false; sortCands(); ci = 0; curG = cands[0] ? cands[0].G.slice() : null;
+  sel.a = c.a; sel.b = null;
+  renderSide(); draw(); renderStrip();
+  status(cands.length ? `已合并 → ${c.a}（${blockSize(A)} 块）。还有 ${cands.length} 个贴在这个块上的候选，可以继续 ✓合并`
+                      : `已合并 → ${c.a}（${blockSize(A)} 块）。可以点「为 A 找邻居」继续扩展`);
+}
+// fraction of the candidate block's area (placed by G in A frame) covered by the pieces in Bin (A frame)
+function overlapWith(Bin, candPoses, G) {
+  const cp = {}; for (const [k, M] of Object.entries(candPoses)) cp[k] = mul(G, M);
+  const b1 = blockBounds({ poses: Bin }), b2 = blockBounds({ poses: cp });
+  const x0 = Math.max(b1[0], b2[0]), y0 = Math.max(b1[1], b2[1]), x1 = Math.min(b1[2], b2[2]), y1 = Math.min(b1[3], b2[3]);
+  if (x1 <= x0 || y1 <= y0) return 0;
+  const sc = 0.25 / U, W = Math.ceil((b2[2] - b2[0]) * sc) + 2, H = Math.ceil((b2[3] - b2[1]) * sc) + 2;
+  const V = [sc, 0, -sc * b2[0] + 1, 0, sc, -sc * b2[1] + 1];
+  const fill = poses => { const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d', { willReadFrequently: true });
+    x.fillStyle = '#fff'; for (const [k, M] of Object.entries(poses)) { polyPath(x, pieces[k], mul(V, M)); x.fill(); } return x.getImageData(0, 0, W, H).data; };
+  const a = fill(cp), b = fill(Bin); let n = 0, o = 0;
+  for (let i = 3; i < a.length; i += 4) if (a[i] > 128) { n++; if (b[i] > 128) o++; }
+  return n ? o / n : 0;
+}
+function reject() {
+  const c = cands[ci]; if (!c) return;
+  S.rejected.push(rejKey(c.a, c.b, c.G)); save();
+  cands.splice(ci, 1); ci = Math.min(ci, Math.max(0, cands.length - 1)); curG = cands[ci] ? cands[ci].G.slice() : null; draw(); renderStrip();
+}
+function go(d) { if (!cands.length) return; userNav = true; ci = (ci + d + cands.length) % cands.length; curG = cands[ci].G.slice(); draw(); }
+
+// ---------- candidate thumbnail strip
+const STRIP_N = 40; let stripTimer = null;
+function scheduleStrip() { clearTimeout(stripTimer); stripTimer = setTimeout(renderStrip, 60); }
+function renderStrip() {
+  const el = $('cstrip'); el.innerHTML = '';
+  const n = Math.min(STRIP_N, cands.length);
+  for (let i = 0; i < n; i++) {
+    const c = cands[i], A = S.blocks[c.a], B = S.blocks[c.b]; if (!A || !B) continue;
+    const d = document.createElement('div'); d.className = 'ct' + (i === ci ? ' on' : '');
+    const cv = document.createElement('canvas'); cv.width = 220; cv.height = 164; const x = cv.getContext('2d');
+    const t = { poses: {} }; for (const [k, M] of Object.entries(B.poses)) t.poses[k] = mul(c.G, M);
+    const ba = blockBounds(A), bb = blockBounds(t);
+    const mnx = Math.min(ba[0], bb[0]), mny = Math.min(ba[1], bb[1]), mxx = Math.max(ba[2], bb[2]), mxy = Math.max(ba[3], bb[3]);
+    const r = viewRot * Math.PI / 2, bw = viewRot % 2 ? mxy - mny : mxx - mnx, bh = viewRot % 2 ? mxx - mnx : mxy - mny;
+    const sc = Math.min(210 / bw, 154 / bh);
+    const V = mul(tr(110, 82), mul([sc, 0, 0, 0, sc, 0], mul(rot(r), tr(-(mnx + mxx) / 2, -(mny + mxy) / 2))));
+    drawBlock(x, A, V); drawBlock(x, B, V, c.G);
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    for (const [k, M] of Object.entries(B.poses)) { polyPath(x, pieces[k], mul(V, mul(c.G, M))); strokeB(x, 2); }
+    d.appendChild(cv); const l = document.createElement('span'); l.textContent = `#${i + 1}`; d.appendChild(l);
+    d.onclick = () => { userNav = true; ci = i; curG = cands[ci].G.slice(); draw(); };
+    el.appendChild(d);
+  }
+}
+function markStrip() {
+  const el = $('cstrip'); [...el.children].forEach((d, i) => d.classList.toggle('on', i === ci));
+  const cur = el.children[ci]; if (cur) cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+// ---------- rendering
+const view = $('view'), vctx = view.getContext('2d');
+let lastView = null;
+function fitView(bounds) {
+  const W = view.width, H = view.height; const [mnx, mny, mxx, mxy] = bounds;
+  const r = viewRot * Math.PI / 2; const cx = (mnx + mxx) / 2, cy = (mny + mxy) / 2;
+  const bw = viewRot % 2 ? mxy - mny : mxx - mnx, bh = viewRot % 2 ? mxx - mnx : mxy - mny;
+  const dpr = window.devicePixelRatio || 1, top = 50 * dpr, bot = (($('bar').offsetHeight || 60) + 16) * dpr;
+  const sc = Math.min(W / (bw + 30), (H - top - bot) / (bh + 20)) * zoom;
+  return mul(tr(W / 2 + pan[0], top + (H - top - bot) / 2 + pan[1]), mul([sc, 0, 0, 0, sc, 0], mul(rot(r), tr(-cx, -cy))));
+}
+let hideLines = false, hideTimer = null;
+function hideLinesBriefly() { hideLines = true; clearTimeout(hideTimer); hideTimer = setTimeout(() => { hideLines = false; draw(); }, 900); }
+function strokeB(ctx, w) {
+  ctx.save(); ctx.lineJoin = 'round';
+  ctx.setLineDash([]); ctx.lineWidth = w + 2; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.stroke();
+  ctx.lineWidth = w; ctx.strokeStyle = '#1e6bff'; ctx.stroke();
+  ctx.setLineDash([Math.max(6, w * 3), Math.max(6, w * 3)]); ctx.strokeStyle = '#ff2a2a'; ctx.stroke(); ctx.restore();
+}
+function polyPath(ctx, p, M) { ctx.beginPath(); for (let i = 0; i < p.xs.length; i++) { const [x, y] = ap(M, p.xs[i], p.ys[i]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.closePath(); }
+function draw() {
+  const dpr = window.devicePixelRatio || 1; const rc = view.getBoundingClientRect();
+  if (view.width !== Math.round(rc.width * dpr)) { view.width = Math.round(rc.width * dpr); view.height = Math.round(rc.height * dpr); }
+  vctx.setTransform(1, 0, 0, 1, 0, 0); vctx.fillStyle = '#1e1f22'; vctx.fillRect(0, 0, view.width, view.height);
+  if (!pieces.length) return;
+  const ed = mode === 'edit', cc = cands[ci], hasCand = !searching && cc && S.blocks[cc.a] && S.blocks[cc.b];
+  const hasA = !searching && sel.a && S.blocks[sel.a];
+  $('bar').style.display = (ed || (mode === 'cand' && (hasCand || hasA))) ? '' : 'none'; $('editRow').style.display = ed ? '' : 'none';
+  $('rowB').style.display = (ed || hasCand) ? '' : 'none'; $('labA').textContent = ed ? '整块' : 'A'; $('labB').textContent = ed ? '选中片' : 'B';
+  document.querySelector('#bar .main').style.display = (ed || !hasCand) ? 'none' : ''; $('cstrip').style.visibility = ed ? 'hidden' : '';
+  $('btnEdit').classList.toggle('on', ed); $('btnEdit').textContent = ed ? '编辑中…' : '编辑 A 内部';
+  $('btnEdit').disabled = !ed && !(sel.a && S.blocks[sel.a] && blockSize(S.blocks[sel.a]) > 1);
+  markStrip();
+  if (mode === 'all') return drawAll();
+  if (mode === 'edit') return drawEdit();
+  const c = cands[ci];
+  let A, B, G;
+  if (c && S.blocks[c.a] && S.blocks[c.b]) { A = S.blocks[c.a]; B = S.blocks[c.b]; G = curG; }
+  else if (sel.a && S.blocks[sel.a]) { A = S.blocks[sel.a]; }
+  if (searching) $('info').innerHTML = `A=<span style="color:#4ea1ff">${sel.a}</span>　正在搜索，完成后显示全部候选`;
+  if (!A) { $('info').innerHTML = '① 点一个块设为 A（蓝框）<br>② 点「为 A 找邻居」：和所有块试拼<br>　或「和某块试拼…」再点一块（立即试拼）'; return; }
+  const ba = blockBounds(A); let bb = ba;
+  if (B) { const t = { poses: {} }; for (const [k, M] of Object.entries(B.poses)) t.poses[k] = mul(G, M); const b2 = blockBounds(t);
+    bb = [Math.min(ba[0], b2[0]), Math.min(ba[1], b2[1]), Math.max(ba[2], b2[2]), Math.max(ba[3], b2[3])]; }
+  const V = fitView(bb); lastView = V;
+  drawBlock(vctx, A, V);
+  if (B) drawBlock(vctx, B, V, G);
+  vctx.setTransform(1, 0, 0, 1, 0, 0); vctx.lineWidth = 1.5;
+  const cont = c && origA && origA.id === c.a && Object.keys(A.poses).some(k => !origA.ks.has(k)); // continuous merging in progress
+  if (!hideLines) for (const [k, M] of Object.entries(A.poses)) {
+    const o = cont && origA.ks.has(k); polyPath(vctx, pieces[k], mul(V, M));
+    vctx.lineWidth = o ? 2.5 * (window.devicePixelRatio || 1) : 1.5; vctx.strokeStyle = o ? '#ff9b1a' : 'rgba(78,161,255,.7)'; vctx.stroke(); }
+  if (B && !hideLines) { const w = 3.5 * (window.devicePixelRatio || 1); for (const [k, M] of Object.entries(B.poses)) { polyPath(vctx, pieces[k], mul(V, mul(G, M))); strokeB(vctx, w); } }
+  $('info').innerHTML = c ? `候选 <b>${ci + 1}/${cands.length}</b>　A=<span style="color:#4ea1ff">${c.a}</span>（${blockSize(A)} 块）　B=<span class="bline"></span> <b>${c.b}</b>（${blockSize(B)} 块，红蓝虚线框）${cont ? `<br><span style="color:#ff9b1a">■ 橙框 = 原来的 A（${origA.ks.size} 片）</span>　<span style="color:#4ea1ff">■ 蓝线 = 本轮已并入（${blockSize(A) - origA.ks.size} 片）</span>` : ''}<br>得分 ${c.score.toFixed(1)}　重叠 ${(c.ov * 100).toFixed(0)}%　B 旋转 ${(Math.atan2(G[3], G[0]) * 180 / Math.PI).toFixed(1)}°`
+                          : (searching ? `A=<span style="color:#4ea1ff">${sel.a}</span>　正在搜索，完成后显示全部候选`
+                          : `A=<span style="color:#4ea1ff">${sel.a}</span>（${blockSize(A)} 片）<br>`
+                            + '点「为 A 找邻居」；或「和某块试拼…」再点一块');
+}
+// ---------- edit mode: adjust pieces inside a merged block
+const E = { id: null, k: null, dirty: false, V0: null };
+function enterEdit() {
+  if (mode === 'edit') return exitEdit();
+  if (searching) return status('等搜索结束再编辑');
+  const b = S.blocks[sel.a]; if (!b || blockSize(b) < 2) return status('先选一个已合并（≥2 片）的块作为 A');
+  E.id = sel.a; E.k = null; E.dirty = false; E.V0 = null; mode = 'edit'; cands = []; curG = null; renderStrip();
+  $('tabCand').classList.add('on'); $('tabAll').classList.remove('on');
+  status('编辑模式：点一片选中，拖动挪位置，⟲⟳ 旋转，🧲 吸附到块内其余部分，「移出此片」拆出来'); draw();
+}
+function exitEdit() {
+  mode = 'cand'; if (E.dirty) { invalidate(E.id); save(); }
+  sel.a = S.blocks[E.id] ? E.id : null; E.id = E.k = null; renderSide(); draw();
+  status('已退出编辑。可以继续「为 A 找邻居」');
+}
+function editTouch() { pushUndo(); E.dirty = true; }
+function pieceCenter(k, M) { const p = pieces[k]; return ap(M, p.cx, p.cy); }
+function editRot(deg) {
+  const b = S.blocks[E.id]; if (!b || E.k == null) return status('先点选一片');
+  editTouch(); const M = b.poses[E.k]; const [cx, cy] = pieceCenter(E.k, M);
+  b.poses[E.k] = mul(rot(deg * Math.PI / 180, cx, cy), M); save(); draw();
+}
+function editMove(sx, sy) {
+  const b = S.blocks[E.id]; if (!b || E.k == null) return; const Vi = inv(lastView); const s = Math.hypot(Vi[0], Vi[3]);
+  editTouch(); b.poses[E.k] = mul(tr((Vi[0] * sx + Vi[1] * sy) / s, (Vi[3] * sx + Vi[4] * sy) / s), b.poses[E.k]); save(); draw();
+}
+let tmpSeq = 0;
+function editSnap() {
+  const b = S.blocks[E.id]; if (!b || E.k == null) return status('先点选一片');
+  const restP = {}; for (const [k, M] of Object.entries(b.poses)) if (k != E.k) restP[k] = M;
+  const tA = { id: 'tmpA' + (++tmpSeq), poses: restP }, tB = { id: 'tmpB' + tmpSeq, poses: { [E.k]: I() } };
+  const SN = Math.min(1, 1.6 / U); const A = rasterFeatures(tA, SN), B = rasterFeatures(tB, SN);
+  const G0 = b.poses[E.k]; const th0 = Math.atan2(G0[3], G0[0]); const [tx, ty] = ap(G0, B.cx, B.cy);
+  const r = dockCore(A, B, { thetas: thetaList(0.5, th0 * 180 / Math.PI, 5), tWin: [tx - 10 * U, ty - 10 * U, tx + 10 * U, ty + 10 * U], top: 1, peaks: 2, sigma: 10 });
+  invalidate(tA.id); invalidate(tB.id);
+  if (r.length) { editTouch(); b.poses[E.k] = candG(r[0], B); status(`吸附完成 score=${r[0].score.toFixed(1)}`); save(); } else status('附近没有更好的贴合位置');
+  draw();
+}
+function editOut() {
+  const b = S.blocks[E.id]; if (!b || E.k == null) return status('先点选要移出的那一片');
+  editTouch(); const id = 'B' + (S.nextId++);
+  S.blocks[id] = { id, poses: { [E.k]: b.poses[E.k] } }; delete b.poses[E.k];
+  status(`第 ${E.k} 片已移出，成为新块 ${id}`); E.k = null;
+  if (blockSize(b) < 2) { E.dirty = true; exitEdit(); return; }
+  save(); renderSide(); draw();
+}
+function hitPiece(x, y) { // canvas px -> piece id (topmost)
+  const b = S.blocks[E.id]; if (!b) return null; const ks = Object.keys(b.poses);
+  for (let i = ks.length - 1; i >= 0; i--) {
+    const k = ks[i], p = pieces[k]; const [px, py] = ap(inv(mul(lastView, b.poses[k])), x, y);
+    let c = false; for (let a = 0, j = p.xs.length - 1; a < p.xs.length; j = a++)
+      if ((p.ys[a] > py) !== (p.ys[j] > py) && px < (p.xs[j] - p.xs[a]) * (py - p.ys[a]) / (p.ys[j] - p.ys[a]) + p.xs[a]) c = !c;
+    if (c) return k;
+  }
+  return null;
+}
+function drawEdit() {
+  const b = S.blocks[E.id]; if (!b) { mode = 'cand'; return draw(); }
+  const V = E.V0 || fitView(blockBounds(b)); E.V0 = V; lastView = V;
+  drawBlock(vctx, b, V); vctx.setTransform(1, 0, 0, 1, 0, 0);
+  vctx.lineWidth = 1; vctx.strokeStyle = 'rgba(255,255,255,.45)';
+  if (!hideLines) for (const [k, M] of Object.entries(b.poses)) { polyPath(vctx, pieces[k], mul(V, M)); vctx.stroke(); }
+  const dpr = window.devicePixelRatio || 1; vctx.font = `${11 * dpr}px sans-serif`; vctx.fillStyle = '#ff0';
+  for (const [k, M] of Object.entries(b.poses)) { const [x, y] = ap(V, ...pieceCenter(k, M)); vctx.fillText(k, x - 6 * dpr, y); }
+  if (!hideLines && E.k != null && b.poses[E.k]) { polyPath(vctx, pieces[E.k], mul(V, b.poses[E.k])); strokeB(vctx, 3.5 * dpr); }
+  $('info').innerHTML = `<b style="color:#e6b800">编辑块 ${E.id}</b>（${blockSize(b)} 片）　选中：${E.k != null ? '<span class="bline"></span> <b>第 ' + E.k + ' 片</b>' : '无（点一片）'}<br>拖动=挪位置　⟲⟳=旋转　🧲=吸附　「移出此片」=拆出`;
+}
+function drawAll() {
+  const ids = Object.keys(S.blocks).sort((x, y) => blockSize(S.blocks[y]) - blockSize(S.blocks[x]));
+  const W = view.width, H = view.height; const n = ids.length; const cols = Math.ceil(Math.sqrt(n * W / H)); const rows = Math.ceil(n / cols);
+  const cw = W / cols, ch = H / rows;
+  allCells = [];
+  ids.forEach((id, i) => {
+    const b = S.blocks[id], [mnx, mny, mxx, mxy] = blockBounds(b);
+    const sc = Math.min((cw - 10) / (mxx - mnx), (ch - 20) / (mxy - mny));
+    const x0 = (i % cols) * cw, y0 = Math.floor(i / cols) * ch;
+    drawBlock(vctx, b, [sc, 0, x0 + 5 - sc * mnx + (cw - 10 - sc * (mxx - mnx)) / 2, 0, sc, y0 + 15 - sc * mny]);
+    vctx.setTransform(1, 0, 0, 1, 0, 0); vctx.fillStyle = sel.a === id ? '#4ea1ff' : '#ff0'; vctx.font = `${12 * (window.devicePixelRatio || 1)}px sans-serif`;
+    vctx.fillText(`${id} (${blockSize(b)})`, x0 + 4, y0 + 13 * (window.devicePixelRatio || 1));
+    allCells.push([x0, y0, cw, ch, id]);
+  });
+  $('info').innerHTML = `共 ${n} 个块，最大 ${blockSize(S.blocks[ids[0]])} 块碎片。点击某块选为 A`;
+}
+let allCells = [];
+function renderSide() {
+  const side = $('side'); side.innerHTML = '';
+  const ids = Object.keys(S.blocks).sort((x, y) => blockSize(S.blocks[y]) - blockSize(S.blocks[x]) || (+x.slice(1)) - (+y.slice(1)));
+  for (const id of ids) {
+    const b = S.blocks[id], [mnx, mny, mxx, mxy] = blockBounds(b);
+    const d = document.createElement('div'); d.className = 'blk' + (sel.a === id ? ' a' : '') + (sel.b === id ? ' b' : '');
+    const cv = document.createElement('canvas'); cv.width = 200; cv.height = 150; const c = cv.getContext('2d');
+    const sc = Math.min(190 / (mxx - mnx), 140 / (mxy - mny));
+    drawBlock(c, b, [sc, 0, 100 - sc * (mnx + mxx) / 2, 0, sc, 75 - sc * (mny + mxy) / 2]);
+    if (sel.a === id || sel.b === id) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = sel.a === id ? 'A' : 'B'; d.appendChild(t); }
+    d.appendChild(cv); const l = document.createElement('span'); l.className = 'lbl'; l.textContent = `${id}${blockSize(b) > 1 ? ' ×' + blockSize(b) : ' #' + Object.keys(b.poses)[0]}`; d.appendChild(l);
+    d.onclick = e => pickBlock(id, e.shiftKey || e.metaKey || e.ctrlKey);
+    side.appendChild(d);
+  }
+}
+
+// ---------- UI wiring
+function status(t) { $('stxt').textContent = t; }
+function progress(f, t) { $('prog').firstChild.style.width = (f * 100).toFixed(1) + '%'; if (t) status(t); }
+$('btnNbr').onclick = neighborSearch;
+$('bAcc').onclick = accept; $('bRej').onclick = reject; $('bNext').onclick = () => go(1); $('bPrev').onclick = () => go(-1); $('bSnap').onclick = snap;
+$('btnUndo').onclick = () => { if (!undoStack.length) return status('没有可撤销的操作'); S = JSON.parse(undoStack.pop()); featCache.clear(); sentFeat.clear(); cands = []; curG = null; save(); renderSide(); draw(); status('已撤销'); };
+$('btnReset').onclick = () => { if (!confirm(`全部打散成 ${pieces.length} 块单片，从头开始？`)) return; pushUndo(); resetState(false); renderSide(); draw(); };
+$('btnExport').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' }));
+  const t = new Date(), p = n => String(n).padStart(2, '0'); a.download = `jigsaw_state_${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}_${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}.json`; a.click(); };
+$('btnImport').onclick = () => $('fileIn').click();
+$('fileIn').onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => { pushUndo(); S = JSON.parse(t); featCache.clear(); sentFeat.clear(); cands = []; save(); renderSide(); draw(); status('已导入'); }); };
+$('btnPng').onclick = () => {
+  const id = sel.a || Object.keys(S.blocks).sort((x, y) => blockSize(S.blocks[y]) - blockSize(S.blocks[x]))[0];
+  const b = S.blocks[id], [mnx, mny, mxx, mxy] = blockBounds(b);
+  const r = viewRot * Math.PI / 2, cx = (mnx + mxx) / 2, cy = (mny + mxy) / 2, bw = mxx - mnx + 20, bh = mxy - mny + 20;
+  const cv = document.createElement('canvas'); cv.width = Math.ceil(viewRot % 2 ? bh : bw) * 2; cv.height = Math.ceil(viewRot % 2 ? bw : bh) * 2;
+  const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height);
+  drawBlock(c, b, mul(tr(cv.width / 2, cv.height / 2), mul([2, 0, 0, 0, 2, 0], mul(rot(r), tr(-cx, -cy)))));
+  const a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = `jigsaw_${id}.png`; a.click();
+};
+$('tabCand').onclick = () => { if (mode === 'edit') return; mode = 'cand'; $('tabCand').classList.add('on'); $('tabAll').classList.remove('on'); draw(); };
+$('tabAll').onclick = () => { if (mode === 'edit') exitEdit(); mode = 'all'; $('tabAll').classList.add('on'); $('tabCand').classList.remove('on'); draw(); };
+window.addEventListener('resize', draw);
+
+// pointer: 1 finger / left-drag moves B (or pans if no candidate), right-drag pans, 2 fingers pinch-zoom + pan, wheel zooms
+let drag = null; const ptrs = new Map(); let pinch = null;
+view.addEventListener('contextmenu', e => e.preventDefault());
+const cpos = e => { const dpr = window.devicePixelRatio || 1, rc = view.getBoundingClientRect(); return [(e.clientX - rc.left) * dpr, (e.clientY - rc.top) * dpr]; };
+view.addEventListener('pointerdown', e => {
+  view.setPointerCapture(e.pointerId); const [x, y] = cpos(e); ptrs.set(e.pointerId, [x, y]);
+  if (mode === 'all') { const c = allCells.find(([x0, y0, w, h]) => x >= x0 && y >= y0 && x < x0 + w && y < y0 + h);
+    if (c) pickBlock(c[4], e.shiftKey); return; }
+  if (ptrs.size === 2) { drag = null; const [p, q] = [...ptrs.values()];
+    pinch = { d: Math.hypot(p[0] - q[0], p[1] - q[1]), m: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], zoom, pan: pan.slice() }; return; }
+  if (ptrs.size === 1 && mode === 'edit') {
+    const k = e.button === 2 ? null : hitPiece(x, y); if (k != null) { E.k = k; }
+    const b = S.blocks[E.id]; drag = { x, y, btn: e.button, edit: k, M: k != null ? b.poses[k].slice() : null, pan: pan.slice(), moved: false }; draw(); return; }
+  if (ptrs.size === 1) { userNav = true; drag = { x, y, btn: e.button, G: curG && curG.slice(), pan: pan.slice() }; }
+});
+view.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) return; const [x, y] = cpos(e); ptrs.set(e.pointerId, [x, y]);
+  if (pinch && ptrs.size >= 2) { const [p, q] = [...ptrs.values()]; const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+    zoom = Math.max(0.2, Math.min(20, pinch.zoom * d / pinch.d)); E.V0 = null;
+    pan = [pinch.pan[0] + (p[0] + q[0]) / 2 - pinch.m[0], pinch.pan[1] + (p[1] + q[1]) / 2 - pinch.m[1]]; draw(); return; }
+  if (!drag) return;
+  if (mode === 'edit') {
+    if (drag.edit == null) { pan = [drag.pan[0] + (x - drag.x), drag.pan[1] + (y - drag.y)]; E.V0 = null; draw(); return; }
+    if (!drag.moved) { editTouch(); drag.moved = true; hideLines = true; }
+    const Vi = inv(lastView); const [ax, ay] = ap(Vi, drag.x, drag.y), [bx, by] = ap(Vi, x, y);
+    S.blocks[E.id].poses[drag.edit] = mul(tr(bx - ax, by - ay), drag.M); E.V0 = lastView; draw(); return; }
+  if (drag.btn === 2 || !drag.G) { pan = [drag.pan[0] + (x - drag.x), drag.pan[1] + (y - drag.y)]; draw(); return; }
+  hideLines = true; const Vi = inv(lastView); const [ax, ay] = ap(Vi, drag.x, drag.y), [bx, by] = ap(Vi, x, y);
+  curG = mul(tr(bx - ax, by - ay), drag.G); draw();
+});
+const ptrUp = e => { if (mode === 'edit' && drag && drag.moved) { save(); } if (hideLines && drag) { hideLines = false; clearTimeout(hideTimer); setTimeout(draw, 0); } ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; if (ptrs.size === 0) drag = null; };
+view.addEventListener('pointerup', ptrUp); view.addEventListener('pointercancel', ptrUp);
+view.addEventListener('wheel', e => { e.preventDefault(); E.V0 = null; zoom *= Math.exp(-e.deltaY * 0.0015); zoom = Math.max(0.2, Math.min(20, zoom)); draw(); }, { passive: false });
+
+function rotB(deg) {
+  hideLinesBriefly();
+  if (mode === 'edit') return editRot(deg);
+  const c = cands[ci]; if (!c || !curG) return;
+  const B = S.blocks[c.b]; const [mnx, mny, mxx, mxy] = blockBounds(B); const [cx, cy] = ap(curG, (mnx + mxx) / 2, (mny + mxy) / 2);
+  curG = mul(rot(deg * Math.PI / 180, cx, cy), curG); draw();
+}
+function moveB(sx, sy) { // screen-direction nudge by 1 screen-scaled px in block frame
+  hideLinesBriefly();
+  if (mode === 'edit') return editMove(sx, sy);
+  if (!curG) return; const Vi = inv(lastView); const s = Math.hypot(Vi[0], Vi[3]);
+  const dx = (Vi[0] * sx + Vi[1] * sy) / s, dy = (Vi[3] * sx + Vi[4] * sy) / s;
+  curG = mul(tr(dx, dy), curG); draw();
+}
+function rotA(deg) {
+  const id = mode === 'edit' ? E.id : ((cands[ci] && S.blocks[cands[ci].a]) ? cands[ci].a : sel.a); const A = S.blocks[id]; if (!A) return;
+  hideLinesBriefly(); pushUndo();
+  const [mnx, mny, mxx, mxy] = blockBounds(A); const Rm = rot(deg * Math.PI / 180, (mnx + mxx) / 2, (mny + mxy) / 2);
+  for (const k of Object.keys(A.poses)) A.poses[k] = mul(Rm, A.poses[k]);
+  for (const c of cands) if (c.a === id) c.G = mul(Rm, c.G);
+  if (curG && cands[ci] && cands[ci].a === id) curG = mul(Rm, curG);
+  invalidate(id); save(); E.V0 = null; renderSide(); renderStrip(); draw();
+}
+$('aRL15').onclick = () => rotA(-15); $('aRL1').onclick = () => rotA(-1); $('aRR1').onclick = () => rotA(1); $('aRR15').onclick = () => rotA(15);
+$('tRL5').onclick = () => rotB(-5); $('tRL1').onclick = () => rotB(-1); $('tRR1').onclick = () => rotB(1); $('tRR5').onclick = () => rotB(5);
+$('tView').onclick = () => rotA(90);
+$('tFit').onclick = () => { zoom = 1; pan = [0, 0]; E.V0 = null; draw(); };
+$('btnEdit').onclick = enterEdit; $('eDone').onclick = exitEdit; $('eOut').onclick = editOut;
+function setPickB(on) { selMode = on ? 'B' : 'A'; $('selB').classList.toggle('on', on); $('selB').textContent = on ? '现在点一个块 B（再点此取消）' : '和某块试拼…'; }
+function pickBlock(id, asB) {
+  if (mode === 'edit') { exitEdit(); }
+  if (asB || selMode === 'B') {
+    if (!sel.a) { setPickB(false); sel.a = id; status('先有 A：已把它设为 A'); }
+    else if (id === sel.a) status('B 不能和 A 是同一块');
+    else { sel.b = id; setPickB(false); renderSide(); pairSearch(); return; }
+  } else {
+    if (searching) { status('正在搜索中，等这一轮结束再换 A'); return; }
+    const cur = cands[ci];
+    if (!cur || cur.a !== id) { cands = []; ci = 0; curG = null; origA = null; renderStrip(); } // candidates belonged to the old A
+    sel.a = id; if (sel.b === id) sel.b = null;
+    if (mode === 'all') { mode = 'cand'; $('tabCand').classList.add('on'); $('tabAll').classList.remove('on'); }
+    zoom = 1; pan = [0, 0];
+    status(`A = ${id}（${blockSize(S.blocks[id])} 片）。点「为 A 找邻居」或「和某块试拼…」`);
+  }
+  renderSide(); draw();
+}
+$('selB').onclick = () => { if (!sel.a) return status('先点一个块设为 A'); setPickB(selMode !== 'B'); if (selMode === 'B') status('点左侧/下方的任意一个块，立即试拼 A 和它'); };
+const toggleHelp = () => { $('help').classList.toggle('show'); $('help').classList.toggle('hide'); };
+$('btnHelp').onclick = toggleHelp; $('btnHelp2').onclick = toggleHelp; $('help').onclick = toggleHelp;
+document.querySelectorAll('details.more .menu button').forEach(b => b.addEventListener('click', () => b.closest('details').open = false));
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase(), big = e.shiftKey ? 5 : 1;
+  if (mode === 'edit' && k === 'escape') { exitEdit(); e.preventDefault(); return; }
+  if (k === 'enter') accept(); else if (k === 'x') reject(); else if (k === 'arrowright') go(1); else if (k === 'arrowleft') go(-1);
+  else if (k === 's') snap(); else if (k === 'r') rotA(90);
+  else if (k === '[' || k === '{') rotA(e.shiftKey ? -1 : -15); else if (k === ']' || k === '}') rotA(e.shiftKey ? 1 : 15);
+  else if (k === 'q') rotB(-big); else if (k === 'e') rotB(big);
+  else if (k === 'i') moveB(0, -big); else if (k === 'k') moveB(0, big); else if (k === 'j') moveB(-big, 0); else if (k === 'l') moveB(big, 0);
+  else if (k === 'u') $('btnUndo').click();
+  else if (k === '0') { zoom = 1; pan = [0, 0]; draw(); }
+  else return;
+  e.preventDefault();
+});
+
+// ================= import a photo & rule-based piece detection =================
+let PH = [], SG = null;   // PH: all imported photos; SG: the one shown in the modal
+$('btnSeg').onclick = () => { $('seg').style.display = 'block'; if (!PH.length) $('imgIn').click(); };
+$('segClose').onclick = $('segResume').onclick = () => { $('seg').style.display = 'none'; };
+$('segPick').onclick = () => $('imgIn').click();
+const tick = (ms = 20) => new Promise(r => setTimeout(r, ms));
+$('imgIn').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; addPhotos(fs); };
+$('segDemo').onclick = async () => {
+  const fs = [];
+  for (const n of ['patch1.jpg', 'patch2.jpg']) {
+    try { const r = await fetch(n); if (!r.ok) throw new Error(r.status); fs.push(new File([await r.blob()], n, { type: 'image/jpeg' })); }
+    catch (e) { $('segMsg').textContent = `示例图片 ${n} 载入失败` + (location.protocol === 'file:' ? '：本地直接打开（file://）时浏览器不允许读取，请通过网页地址打开，或用「＋ 添加照片…」手动选择这两张图' : `（${e.message}）`); return; }
+  }
+  addPhotos(fs);
+};
+async function addPhotos(fs) { if (!fs.length) return;
+  const bad = [];
+  for (let i = 0; i < fs.length; i++) { const f = fs[i];
+    $('segMsg').textContent = `正在读取第 ${i + 1}/${fs.length} 张：${f.name}（${(f.size / 1e6).toFixed(1)} MB）…`; await tick();
+    let im = null;
+    try { im = await createImageBitmap(f, { imageOrientation: 'from-image' }); } catch (err) {
+      im = await new Promise(res => { const x = new Image(); x.onload = () => res(x); x.onerror = () => res(null); x.src = URL.createObjectURL(f); }); }
+    if (!im || !(im.naturalWidth || im.width)) { bad.push(f.name); continue; }
+    const P = segLoad(im, f.name);
+    $('segMsg').textContent = `正在识别第 ${i + 1}/${fs.length} 张…（${iw(im)}×${ih(im)}）`; await tick(30);
+    try { segAnalyse(P); } catch (err) { console.error(err); bad.push(f.name + '：' + err.message); }
+    segShow(PH.indexOf(P));
+  }
+  if (bad.length) { $('segMsg').textContent += `　⚠ 无法读取：${bad.join('、')}（HEIC 等格式请先转成 JPG/PNG）`; }
+};
+window.addEventListener('error', e => { const t = '出错了：' + (e.message || e); if ($('seg').style.display === 'block') $('segMsg').textContent = t; status(t); });
+$('segT').oninput = () => { if (SG) { SG.T = +$('segT').value; segSched(); } };
+$('segC').oninput = () => { if (SG) { SG.C = +$('segC').value; segSched(); } };
+$('segA').oninput = () => { if (SG) { SG.A = +$('segA').value; segSched(); } };
+$('segAuto').onclick = () => { if (SG) { SG.T = SG.autoT; $('segT').value = SG.T; segSched(); } };
+let segTimer = null; function segSched() { clearTimeout(segTimer); segTimer = setTimeout(() => SG && segRun(SG), 120); }
+
+const iw = im => im.naturalWidth || im.width, ih = im => im.naturalHeight || im.height;
+function segLoad(im, name) {
+  const sa = Math.min(1, 1200 / Math.max(iw(im), ih(im)));
+  const P = { img: im, name, sa, W: Math.round(iw(im) * sa), H: Math.round(ih(im) * sa), d: null, comps: [], excl: new Set(), autoT: 12, T: 12, C: 1, A: 20 };
+  PH.push(P); SG = P; segTabs();
+  const pv = $('segCv2'); pv.width = P.W; pv.height = P.H; pv.getContext('2d').drawImage(im, 0, 0, P.W, P.H);   // show the photo right away
+  $('segOk').disabled = true;
+  return P;
+}
+function segShow(i) {
+  SG = PH[i] || null; segTabs();
+  if (!SG) { const pv = $('segCv2'); pv.width = 1; pv.height = 1; $('segMsg').textContent = '还没有照片：点「＋ 添加照片…」'; $('segOk').disabled = true; return; }
+  $('segT').value = SG.T; $('segC').value = SG.C; $('segA').value = SG.A;
+  $('segTv').textContent = SG.T; $('segCv').textContent = SG.C; $('segAv').textContent = SG.A + '%';
+  const pv = $('segCv2'); pv.width = SG.W; pv.height = SG.H; segDraw();
+}
+function segTabs() {
+  const el = $('segTabs'); el.innerHTML = '';
+  if (PH.length < 2 && !(PH.length === 1 && PH[0].comps.length)) return;
+  PH.forEach((P, i) => { const n = P.comps.filter(c => !P.excl.has(c.id)).length;
+    const t = document.createElement('span'); t.className = P === SG ? 'on' : ''; t.title = P.name;
+    t.innerHTML = `照片 ${i + 1} <b>${n} 块</b>`; t.onclick = () => segShow(i);
+    const x = document.createElement('button'); x.textContent = '✕'; x.title = '移除这张照片';
+    x.onclick = ev => { ev.stopPropagation(); PH.splice(i, 1); segShow(Math.min(i, PH.length - 1)); };
+    t.appendChild(x); el.appendChild(t); });
+}
+const segTotal = () => PH.reduce((s, P) => s + P.comps.filter(c => !P.excl.has(c.id)).length, 0);
+function segAnalyse(P) {
+  const im = P.img, W = P.W, H = P.H;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d', { willReadFrequently: true });
+  c.drawImage(im, 0, 0, W, H); const px = c.getImageData(0, 0, W, H).data;
+  const N = W * H, L = new Float32Array(N), A = new Float32Array(N), B = new Float32Array(N);
+  for (let i = 0; i < N; i++) { const l = srgb2lab(px[4*i], px[4*i+1], px[4*i+2]); L[i] = l[0]; A[i] = l[1]; B[i] = l[2]; }
+  const lab = [L, A, B], segDist = fit => labDist(lab, fit, W, H);
+  // solid-colour background: its colour comes from a ring along the photo border; a bilinear term absorbs mild lighting gradients.
+  // robust: iteratively drop the ring pixels that look least like background (pieces touching the border, specks)
+  const rw = Math.max(4, Math.round(0.02 * Math.min(W, H)));
+  let use = new Uint8Array(N);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((x < rw || y < rw || x >= W - rw || y >= H - rw) && !((x + y) & 1)) use[y * W + x] = 1;
+  let fit = null, ring = [];
+  for (let it = 0; it < 4; it++) {
+    fit = [L, A, B].map(ch => bgFit(ch, use, W, H));
+    const d = segDist(fit); ring = []; for (let i = 0; i < N; i++) if (use[i]) ring.push(d[i]);
+    const srt = ring.slice().sort((a, b) => a - b), cut = srt[Math.floor(srt.length * 0.8)] || 1;
+    for (let i = 0; i < N; i++) if (use[i] && d[i] > cut) use[i] = 0;
+  }
+  P.d = segDist(fit); P.bg = fit.map(c => c[0]);
+  ring.sort((a, b) => a - b); const noise = ring[Math.floor(ring.length * 0.98)] || 2;
+  P.autoT = P.T = Math.max(2, Math.min(60, +(noise * 2.5 + 2).toFixed(1)));   // solid background: anything clearly outside its own colour noise is a piece
+  segRun(P);
+}
+function bgFit(ch, use, W, H) { // least squares  c0 + c1 x + c2 y + c3 xy  (x,y in [-1,1])
+  const K = 4, M = Array.from({ length: K }, () => new Float64Array(K)), v = new Float64Array(K), f = new Float64Array(K);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (!use[i]) continue;
+    const X = 2 * x / W - 1, Y = 2 * y / H - 1; f[0] = 1; f[1] = X; f[2] = Y; f[3] = X * Y;
+    for (let a = 0; a < K; a++) { v[a] += f[a] * ch[i]; for (let b = 0; b < K; b++) M[a][b] += f[a] * f[b]; } }
+  for (let a = 0; a < K; a++) M[a][a] += 1e-6;
+  for (let c = 0; c < K; c++) { let p = c; for (let r = c + 1; r < K; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    [M[c], M[p]] = [M[p], M[c]]; [v[c], v[p]] = [v[p], v[c]];
+    for (let r = 0; r < K; r++) if (r !== c) { const k = M[r][c] / M[c][c]; for (let b = c; b < K; b++) M[r][b] -= k * M[c][b]; v[r] -= k * v[c]; } }
+  return Array.from(v, (x, a) => x / M[a][a]);
+}
+function labDist([L, A, B], fit, W, H) {
+  const d = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) { const Y = 2 * y / H - 1; for (let x = 0; x < W; x++) { const X = 2 * x / W - 1, i = y * W + x;
+    const e = c => c[0] + c[1] * X + c[2] * Y + c[3] * X * Y;
+    const dl = (L[i] - e(fit[0])) * 0.5, da = A[i] - e(fit[1]), db = B[i] - e(fit[2]); d[i] = Math.sqrt(dl * dl + da * da + db * db); } }
+  return d;
+}
+function morph(m, W, H, r, dilate) { // separable square max/min filter
+  if (r <= 0) return m; const t = new Uint8Array(W * H), o = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let v = dilate ? 0 : 1;
+    for (let k = -r; k <= r; k++) { const xx = x + k; const q = xx < 0 || xx >= W ? (dilate ? 0 : 1) : m[y * W + xx]; if (dilate ? q : !q) { v = dilate ? 1 : 0; break; } } t[y * W + x] = v; }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let v = dilate ? 0 : 1;
+    for (let k = -r; k <= r; k++) { const yy = y + k; const q = yy < 0 || yy >= H ? (dilate ? 0 : 1) : t[yy * W + x]; if (dilate ? q : !q) { v = dilate ? 1 : 0; break; } } o[y * W + x] = v; }
+  return o;
+}
+function segRun(P) {
+  if (!P.d) return; const W = P.W, H = P.H, N = W * H;
+  const T = P.T, rc = P.C;
+  if (P === SG) { $('segTv').textContent = T; $('segCv').textContent = rc; $('segAv').textContent = P.A + '%'; }
+  let m = new Uint8Array(N); for (let i = 0; i < N; i++) m[i] = P.d[i] > T ? 1 : 0;
+  m = morph(morph(m, W, H, 1, false), W, H, 1, true);                 // open: remove specks
+  m = morph(morph(m, W, H, rc, true), W, H, rc, false);               // close: bridge gaps / notches
+  // fill holes: background reachable from the border stays background
+  const reach = new Uint8Array(N), st = [];
+  for (let x = 0; x < W; x++) { st.push(x, (H - 1) * W + x); } for (let y = 0; y < H; y++) { st.push(y * W, y * W + W - 1); }
+  while (st.length) { const i = st.pop(); if (reach[i] || m[i]) continue; reach[i] = 1; const x = i % W, y = (i / W) | 0;
+    if (x > 0) st.push(i - 1); if (x < W - 1) st.push(i + 1); if (y > 0) st.push(i - W); if (y < H - 1) st.push(i + W); }
+  for (let i = 0; i < N; i++) if (!reach[i]) m[i] = 1;
+  // connected components
+  const lab = new Int32Array(N).fill(-1); const comps = [];
+  for (let i0 = 0; i0 < N; i0++) { if (!m[i0] || lab[i0] >= 0) continue;
+    const id = comps.length, q = [i0]; lab[i0] = id; let n = 0, touch = false;
+    while (q.length) { const i = q.pop(); n++; const x = i % W, y = (i / W) | 0; if (x === 0 || y === 0 || x === W - 1 || y === H - 1) touch = true;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1]) if (j >= 0 && m[j] && lab[j] < 0) { lab[j] = id; q.push(j); } }
+    comps.push({ id, start: i0, n, touch });
+  }
+  // drop small regions (number labels, crumbs): relative to a "typical piece" = median of the larger half of the regions
+  const big = comps.map(c => c.n).filter(n => n >= 0.0002 * N).sort((a, b) => b - a);
+  const typ = big.length ? big[Math.floor((big.length - 1) / 4)] : 0, amin = Math.max(0.0002 * N, typ * P.A / 100);
+  const oldEx = P.comps.filter(c => P.excl.has(c.id)).map(c => c.start);
+  P.comps = comps.filter(c => c.n >= amin).map(c => ({ ...c, poly: rdp(trace(lab, W, H, c.id, c.start), 1.0) })).filter(c => c.poly.length >= 6);
+  P.small = comps.length - P.comps.length;
+  P.excl = new Set(P.comps.filter(c => oldEx.includes(c.start)).map(c => c.id));
+  if (P === SG) segDraw(); segTabs();
+}
+function trace(lab, W, H, id, s) { // Moore-neighbour boundary tracing (8-connected), start = first pixel in raster order
+  const dx = [-1, -1, 0, 1, 1, 1, 0, -1], dy = [0, -1, -1, -1, 0, 1, 1, 1];
+  const inside = (x, y) => x >= 0 && y >= 0 && x < W && y < H && lab[y * W + x] === id;
+  let x = s % W, y = (s / W) | 0; const x0 = x, y0 = y, pts = [x, y]; let b = 0;
+  for (let step = 0; step < 4 * W * H; step++) {
+    let found = false;
+    for (let k = 1; k <= 8; k++) { const d = (b + k) % 8, nx = x + dx[d], ny = y + dy[d];
+      if (inside(nx, ny)) { const pd = (d + 7) % 8, cx = x + dx[pd], cy = y + dy[pd];
+        x = nx; y = ny; for (let e = 0; e < 8; e++) if (x + dx[e] === cx && y + dy[e] === cy) { b = e; break; } found = true; break; } }
+    if (!found || (x === x0 && y === y0)) break; pts.push(x, y);
+  }
+  return pts;
+}
+function rdp(p, eps) {
+  const n = p.length / 2; if (n < 4) return p; const keep = new Uint8Array(n); keep[0] = keep[n - 1] = 1; const st = [[0, n - 1]];
+  while (st.length) { const [a, b] = st.pop(); const ax = p[2*a], ay = p[2*a+1], bx = p[2*b], by = p[2*b+1]; const L = Math.hypot(bx - ax, by - ay) || 1;
+    let md = -1, mi = -1; for (let i = a + 1; i < b; i++) { const d = Math.abs((bx - ax) * (ay - p[2*i+1]) - (ax - p[2*i]) * (by - ay)) / L; if (d > md) { md = d; mi = i; } }
+    if (md > eps) { keep[mi] = 1; st.push([a, mi], [mi, b]); } }
+  const o = []; for (let i = 0; i < n; i++) if (keep[i]) o.push(p[2*i], p[2*i+1]); return o;
+}
+function segDraw() {
+  if (!SG) return; const cv = $('segCv2'), c = cv.getContext('2d'); c.drawImage(SG.img, 0, 0, SG.W, SG.H);
+  c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(0, 0, SG.W, SG.H);
+  let k = 0;
+  for (const p of SG.comps) { const ex = SG.excl.has(p.id);
+    c.beginPath(); for (let i = 0; i < p.poly.length; i += 2) (i ? c.lineTo : c.moveTo).call(c, p.poly[i], p.poly[i+1]); c.closePath();
+    if (!ex) { c.save(); c.clip(); c.drawImage(SG.img, 0, 0, SG.W, SG.H); c.restore(); }
+    c.lineWidth = 1.5; c.strokeStyle = ex ? 'rgba(255,60,60,.9)' : (p.touch ? '#ffb000' : '#38f'); c.stroke();
+    if (!ex) { const [mx, my] = [p.poly[0], p.poly[1]]; c.fillStyle = '#ff0'; c.font = '11px sans-serif'; c.fillText(k++, mx, my); }
+  }
+  const n = SG.comps.filter(p => !SG.excl.has(p.id)).length, t = SG.comps.filter(p => p.touch && !SG.excl.has(p.id)).length, tot = segTotal();
+  $('segMsg').textContent = (PH.length > 1 ? `照片 ${PH.indexOf(SG) + 1}/${PH.length}：` : '') + `识别到 ${n} 块` + (t ? `（${t} 块碰到照片边缘，橙色）` : '')
+    + (SG.excl.size ? `，已排除 ${SG.excl.size}` : '') + (SG.small ? `，去掉小块 ${SG.small}` : '') + (PH.length > 1 ? `　｜　全部照片合计 ${tot} 块` : '');
+  $('segOk').disabled = !tot;
+}
+$('segCv2').onclick = e => {
+  if (!SG) return; const cv = $('segCv2'), r = cv.getBoundingClientRect(); const x = (e.clientX - r.left) * SG.W / r.width, y = (e.clientY - r.top) * SG.H / r.height;
+  for (const p of SG.comps) { let inn = false; const q = p.poly;
+    for (let a = 0, j = q.length / 2 - 1; a < q.length / 2; j = a++) if ((q[2*a+1] > y) !== (q[2*j+1] > y) && x < (q[2*j] - q[2*a]) * (y - q[2*a+1]) / (q[2*j+1] - q[2*a+1]) + q[2*a]) inn = !inn;
+    if (inn) { SG.excl.has(p.id) ? SG.excl.delete(p.id) : SG.excl.add(p.id); segDraw(); segTabs(); return; } }
+};
+// pieces from all photos are cut out and shelf-packed into one atlas image (memory stays proportional to the pieces, not the photos)
+const polyArea = q => { let a = 0; const n = q.length / 2; for (let i = 0, j = n - 1; i < n; j = i++) a += q[2*j] * q[2*i+1] - q[2*i] * q[2*j+1]; return Math.abs(a) / 2; };
+$('segOk').onclick = async () => {
+  const items = [];
+  for (const P of PH) for (const p of P.comps) if (!P.excl.has(p.id)) { const q = p.poly.map(v => v / P.sa);   // -> original photo px
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < q.length; i += 2) { x0 = Math.min(x0, q[i]); x1 = Math.max(x1, q[i]); y0 = Math.min(y0, q[i+1]); y1 = Math.max(y1, q[i+1]); }
+    items.push({ P, q, x0, y0, x1, y1, side: Math.sqrt(polyArea(q)) }); }
+  if (!items.length) return;
+  $('segMsg').textContent = `正在生成碎片图集（${items.length} 块）…`; $('segOk').disabled = true; await tick();
+  const med = items.map(t => t.side).sort((a, b) => a - b)[items.length >> 1], pad = 0.1 * med;
+  let gs = Math.min(1, 220 / med);                          // typical piece ~220px in the atlas
+  const area = g => items.reduce((s, t) => s + (t.x1 - t.x0 + 2 * pad) * (t.y1 - t.y0 + 2 * pad) * g * g, 0);
+  if (area(gs) > 12e6) gs *= Math.sqrt(12e6 / area(gs));    // keep the atlas within mobile canvas limits
+  const cw = t => Math.ceil((t.x1 - t.x0 + 2 * pad) * gs), ch = t => Math.ceil((t.y1 - t.y0 + 2 * pad) * gs);
+  const AW = Math.min(8000, Math.max(...items.map(cw), Math.ceil(Math.sqrt(area(gs)) * 1.2)));
+  let x = 0, y = 0, rowH = 0;
+  for (const t of items) { if (x + cw(t) > AW) { x = 0; y += rowH; rowH = 0; } t.ax = x; t.ay = y; x += cw(t); rowH = Math.max(rowH, ch(t)); }
+  const AH = y + rowH, cv = document.createElement('canvas'); cv.width = AW; cv.height = AH;
+  const c = cv.getContext('2d'); c.fillStyle = '#777'; c.fillRect(0, 0, AW, AH);
+  for (const t of items) { const im = t.P.img, ox = t.x0 - pad, oy = t.y0 - pad;
+    const sx = Math.max(0, ox), sy = Math.max(0, oy), ex = Math.min(iw(im), t.x1 + pad), ey = Math.min(ih(im), t.y1 + pad);
+    if (ex > sx && ey > sy) c.drawImage(im, sx, sy, ex - sx, ey - sy, t.ax + (sx - ox) * gs, t.ay + (sy - oy) * gs, (ex - sx) * gs, (ey - sy) * gs); }
+  const pcs = items.map((t, i) => ({ id: i, src: PH.indexOf(t.P), poly: t.q.map((v, k) => Math.round(((k & 1 ? v - t.y0 + pad : v - t.x0 + pad) * gs + (k & 1 ? t.ay : t.ax)) * 10) / 10) }));
+  const unit = Math.max(0.3, med * gs / 91);
+  const data = { photo: cv.toDataURL('image/jpeg', 0.92), w: AW, h: AH, unit, pieces: pcs, seedBlocks: [], photos: PH.map(P => P.name) };
+  try { await idb('put', 'data', data); } catch (e) { $('segOk').disabled = false; return alert('保存失败：' + e); }
+  localStorage.removeItem(SKEY); sessionStorage.setItem('jigsaw2_built', '1'); location.reload();
+};
+
+</script>
+</body>
+</html>
